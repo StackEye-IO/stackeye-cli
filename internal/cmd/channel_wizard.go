@@ -26,14 +26,13 @@ type wizardChannelType struct {
 }
 
 // supportedChannelTypes defines the channel types available in the wizard.
+// discord, teams and sms are deliberately absent: the API refuses to create them
+// until they are generally available (channel_type_not_available, stackeye-6825).
 var supportedChannelTypes = []wizardChannelType{
 	{value: "email", label: "Email", description: "Send notifications to email addresses"},
 	{value: "slack", label: "Slack", description: "Post to Slack channels via webhooks"},
-	{value: "discord", label: "Discord", description: "Post to Discord channels via webhooks"},
-	{value: "teams", label: "Microsoft Teams", description: "Post to Teams channels via webhooks"},
 	{value: "webhook", label: "Webhook", description: "Send HTTP requests to custom endpoints"},
 	{value: "pagerduty", label: "PagerDuty", description: "Create incidents in PagerDuty"},
-	{value: "sms", label: "SMS", description: "Send SMS text messages (requires SMS plan)"},
 }
 
 // pagerDutySeverities defines valid PagerDuty severity levels.
@@ -57,16 +56,12 @@ Supported Channel Types:
               Prompts for: email address
   slack       Post to Slack channels via incoming webhooks
               Prompts for: webhook URL
-  discord     Post to Discord channels via webhooks
-              Prompts for: webhook URL
-  teams       Post to Microsoft Teams channels
-              Prompts for: webhook URL
   webhook     Send HTTP requests to custom endpoints
               Prompts for: URL, HTTP method, custom headers
   pagerduty   Create incidents in PagerDuty
               Prompts for: routing key, severity level
-  sms         Send SMS text messages (requires SMS plan)
-              Prompts for: phone number in E.164 format
+
+Coming soon (not offered yet): discord, teams, sms
 
 After creating the channel, the wizard offers to send a test notification
 to verify the configuration works correctly.
@@ -192,7 +187,7 @@ func stepSelectChannelType(ctx context.Context, w *interactive.Wizard) error {
 	selected, err := interactive.AskSelect(&interactive.SelectPromptOptions{
 		Message:  "What type of channel do you want to create?",
 		Options:  options,
-		PageSize: 7,
+		PageSize: len(supportedChannelTypes),
 	})
 	if err != nil {
 		return err
@@ -483,7 +478,7 @@ func stepCreateChannel(ctx context.Context, w *interactive.Wizard) error {
 	// Create the channel
 	channel, err := client.CreateChannel(ctx, apiClient, req)
 	if err != nil {
-		return fmt.Errorf("failed to create channel: %w", err)
+		return channelCreateError(err)
 	}
 
 	// Store the channel ID for the test step
@@ -554,16 +549,13 @@ func runChannelWizardNonInteractive() error {
 	fmt.Println()
 	fmt.Println("Required flags:")
 	fmt.Println("  --name       Channel name")
-	fmt.Println("  --type       Channel type: email, slack, webhook, pagerduty, discord, teams, sms")
+	fmt.Println("  --type       Channel type: email, slack, webhook, pagerduty")
 	fmt.Println()
 	fmt.Println("Type-specific options:")
 	fmt.Println("  email:       --email <address>")
 	fmt.Println("  slack:       --webhook-url <url>")
-	fmt.Println("  discord:     --webhook-url <url>")
-	fmt.Println("  teams:       --webhook-url <url>")
 	fmt.Println("  webhook:     --url <url> [--method <method>] [--headers <json>]")
 	fmt.Println("  pagerduty:   --routing-key <key> [--severity <level>]")
-	fmt.Println("  sms:         --phone-number <e164>")
 	fmt.Println()
 	fmt.Println("Examples:")
 	fmt.Println("  stackeye channel create --name \"Ops Team\" --type email --email ops@company.com")

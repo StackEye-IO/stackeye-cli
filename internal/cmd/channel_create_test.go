@@ -65,11 +65,17 @@ func TestNewChannelCreateCmd_Long(t *testing.T) {
 	long := cmd.Long
 
 	// Should contain all channel types
-	channelTypes := []string{"email", "slack", "webhook", "pagerduty", "discord", "teams", "sms"}
+	channelTypes := []string{"email", "slack", "webhook", "pagerduty"}
 	for _, channelType := range channelTypes {
 		if !strings.Contains(long, channelType) {
 			t.Errorf("expected Long description to mention channel type %q", channelType)
 		}
+	}
+	if !strings.Contains(long, "Coming soon") {
+		t.Error("expected Long description to say discord, teams and sms are coming soon")
+	}
+	if strings.Contains(long, "--type discord") || strings.Contains(long, "--type teams") || strings.Contains(long, "--type sms") {
+		t.Error("Long description must not show examples for coming-soon channel types")
 	}
 
 	// Should have usage examples
@@ -783,52 +789,37 @@ config:
 
 func TestBuildRequestFromYAML_Discord(t *testing.T) {
 	path := writeYAMLFile(t, `
-name: Discord Alerts
+name: Not GA
 type: discord
-config:
-  webhook_url: https://discord.com/api/webhooks/xxx/yyy
+config: {}
 `)
-	req, err := buildRequestFromYAML(path)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if req.Type != client.ChannelTypeDiscord {
-		t.Errorf("expected type discord, got %q", req.Type)
+	_, err := buildRequestFromYAML(path)
+	if err == nil || !strings.Contains(err.Error(), "coming soon") {
+		t.Fatalf("expected local coming-soon refusal for discord, got: %v", err)
 	}
 }
 
 func TestBuildRequestFromYAML_Teams(t *testing.T) {
 	path := writeYAMLFile(t, `
-name: Teams Alerts
+name: Not GA
 type: teams
-config:
-  webhook_url: https://outlook.office.com/webhook/xxx
+config: {}
 `)
-	req, err := buildRequestFromYAML(path)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if req.Type != client.ChannelTypeTeams {
-		t.Errorf("expected type teams, got %q", req.Type)
+	_, err := buildRequestFromYAML(path)
+	if err == nil || !strings.Contains(err.Error(), "coming soon") {
+		t.Fatalf("expected local coming-soon refusal for teams, got: %v", err)
 	}
 }
 
 func TestBuildRequestFromYAML_SMS(t *testing.T) {
 	path := writeYAMLFile(t, `
-name: Emergency SMS
+name: Not GA
 type: sms
-config:
-  phone_number: "+15551234567"
+config: {}
 `)
-	req, err := buildRequestFromYAML(path)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if req.Type != client.ChannelTypeSMS {
-		t.Errorf("expected type sms, got %q", req.Type)
-	}
-	if !strings.Contains(string(req.Config), `"phone_number":"+15551234567"`) {
-		t.Errorf("expected config to contain phone_number, got: %s", string(req.Config))
+	_, err := buildRequestFromYAML(path)
+	if err == nil || !strings.Contains(err.Error(), "coming soon") {
+		t.Fatalf("expected local coming-soon refusal for sms, got: %v", err)
 	}
 }
 
@@ -1031,17 +1022,41 @@ config:
 	}
 }
 
-func TestBuildRequestFromYAML_SMSMissingPhoneNumber(t *testing.T) {
-	path := writeYAMLFile(t, `
-name: Bad SMS
-type: sms
-config: {}
-`)
-	_, err := buildRequestFromYAML(path)
-	if err == nil {
-		t.Fatal("expected error for sms missing phone number")
+func TestRefuseNotAvailableChannelType(t *testing.T) {
+	for _, ct := range []client.ChannelType{client.ChannelTypeDiscord, client.ChannelTypeTeams, client.ChannelTypeSMS} {
+		err := refuseNotAvailableChannelType(ct)
+		if err == nil || !strings.Contains(err.Error(), "coming soon") {
+			t.Errorf("%s: expected coming-soon refusal, got %v", ct, err)
+		}
 	}
-	if !strings.Contains(err.Error(), "--phone-number is required") {
-		t.Errorf("expected error about required phone number, got: %v", err)
+	for _, ct := range []client.ChannelType{client.ChannelTypeEmail, client.ChannelTypeSlack, client.ChannelTypeWebhook, client.ChannelTypePagerDuty} {
+		if err := refuseNotAvailableChannelType(ct); err != nil {
+			t.Errorf("%s: unexpected refusal: %v", ct, err)
+		}
+	}
+}
+
+func TestBuildRequestFromFlags_ComingSoonRefusedLocally(t *testing.T) {
+	for _, typ := range []string{"discord", "TEAMS", "sms"} {
+		_, err := buildRequestFromFlags(&channelCreateFlags{name: "x", channelType: typ, webhookURL: "https://example.com/h", phoneNumber: "+15551234567"})
+		if err == nil || !strings.Contains(err.Error(), "coming soon") {
+			t.Errorf("%s: expected coming-soon refusal, got %v", typ, err)
+		}
+	}
+}
+
+func TestChannelCreateError(t *testing.T) {
+	apiErr := &client.APIError{StatusCode: 400, Code: client.ErrorCodeChannelTypeNotAvailable, Message: "channel type discord is not available yet"}
+	got := channelCreateError(apiErr)
+	if !strings.Contains(got.Error(), "coming soon") {
+		t.Errorf("expected friendly message, got %v", got)
+	}
+	if !client.IsChannelTypeNotAvailable(got) {
+		t.Error("friendly error must still wrap the API error")
+	}
+
+	other := channelCreateError(&client.APIError{StatusCode: 500, Code: client.ErrorCodeInternalServer, Message: "boom"})
+	if !strings.HasPrefix(other.Error(), "failed to create channel") {
+		t.Errorf("other errors keep the generic prefix, got %v", other)
 	}
 }
