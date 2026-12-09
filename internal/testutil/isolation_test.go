@@ -42,9 +42,12 @@ func TestRunIsolated_DefaultConfigPathIsNotTheDevelopersConfig(t *testing.T) {
 func TestRunIsolated_StackeyeEnvIsCleared(t *testing.T) {
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
-		if strings.HasPrefix(k, "STACKEYE_") && !envKeepStackeye[k] {
+		if strings.HasPrefix(k, "STACKEYE_") && !envKeepStackeye[k] && k != "STACKEYE_NO_UPDATE_CHECK" {
 			t.Errorf("%s is still set inside the isolated test process", k)
 		}
+	}
+	if os.Getenv("STACKEYE_NO_UPDATE_CHECK") == "" {
+		t.Error("STACKEYE_NO_UPDATE_CHECK must be set so an exec'd CLI binary skips its update check")
 	}
 }
 

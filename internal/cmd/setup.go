@@ -367,7 +367,7 @@ func saveSetupConfig(cfg *config.Config) error {
 	return cfg.Save()
 }
 
-// runNonInteractiveStatuschecks and reports the current configuration status.
+// runNonInteractiveStatus checks and reports the current configuration status.
 // This is the original behavior when no API key is provided.
 func runNonInteractiveStatus(ctx context.Context, flags *setupFlags) error {
 	// Check if already authenticated

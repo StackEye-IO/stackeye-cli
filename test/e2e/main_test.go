@@ -14,9 +14,11 @@ import (
 //
 // The live suite (STACKEYE_E2E_LIVE=true, -tags=integration) is the one
 // deliberate exception: it exists to drive the real API with the developer's
-// own config, and it must be opted into explicitly.
+// own config, and it must be opted into explicitly: BOTH the env var and the
+// integration build tag. A stray STACKEYE_E2E_LIVE in a plain `go test ./...`
+// does not disable the guard.
 func TestMain(m *testing.M) {
-	if testutil.IsLiveTestEnabled() {
+	if liveTagged && testutil.IsLiveTestEnabled() {
 		os.Exit(m.Run())
 	}
 	os.Exit(clitestutil.RunIsolated(m))

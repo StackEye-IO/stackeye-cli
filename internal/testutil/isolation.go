@@ -43,7 +43,8 @@ var (
 //   - points HOME and every XDG_* base directory at a fresh temp dir, so the
 //     default config path (~/.config/stackeye/config.yaml) is empty;
 //   - unsets every STACKEYE_* variable (API key, URL, config path, context,
-//     telemetry...) except the ones in envKeepStackeye;
+//     telemetry...) except the ones in envKeepStackeye, then sets
+//     STACKEYE_NO_UPDATE_CHECK=1;
 //   - routes all HTTP(S) through a guard proxy and wraps http.DefaultTransport,
 //     so any request to a non-loopback host (api.stackeye.io included) is
 //     refused and recorded. httptest servers on 127.0.0.1 are unaffected.
@@ -82,6 +83,9 @@ func RunIsolated(m *testing.M) int {
 			_ = os.Unsetenv(k)
 		}
 	}
+	// A versioned CLI binary (make build) exec'd by the E2E tests would
+	// otherwise start a background update check against api.github.com.
+	_ = os.Setenv("STACKEYE_NO_UPDATE_CHECK", "1")
 
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		target := r.Host
@@ -162,7 +166,7 @@ func (g *guardTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 func isLoopbackHost(host string) bool {
-	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+	if host == "localhost" {
 		return true
 	}
 	ip := net.ParseIP(host)
