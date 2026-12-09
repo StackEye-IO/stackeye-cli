@@ -3,6 +3,7 @@ package telemetry
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -684,11 +685,19 @@ func TestClient_Flush_RespectsTimeout(t *testing.T) {
 	ResetClient()
 	defer ResetClient()
 
-	// Use an unresponsive endpoint instead of a slow server
-	// This avoids the httptest server blocking on Close
+	// Use an unresponsive loopback endpoint instead of a slow httptest server
+	// (which would block on Close). The listener never calls Accept, so the
+	// kernel completes the TCP handshake and the request then waits forever
+	// for a response. stackeye-6955: tests must not dial non-loopback hosts.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer ln.Close()
+
 	client := GetClient()
 	client.SetEnabled(true)
-	client.SetEndpoint("http://10.255.255.1:1") // Non-routable IP
+	client.SetEndpoint("http://" + ln.Addr().String())
 
 	client.Track(context.TODO(), "slow", 0, time.Millisecond)
 
