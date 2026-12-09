@@ -441,6 +441,25 @@ func TestConfigResolver_ContextUse_IgnoresDefaultConfig(t *testing.T) {
 	}
 }
 
+func TestConfigResolver_ContextDelete_IgnoresDefaultConfig(t *testing.T) {
+	for _, mode := range resolverModes {
+		t.Run(mode, func(t *testing.T) {
+			d := plantDecoy(t, "")
+			path := filepath.Join(t.TempDir(), "ctx.yaml")
+			writeTargetConfig(t, path, "http://127.0.0.1:1")
+
+			if err := runRootWithConfig(t, mode, path, "context", "delete", "other"); err != nil {
+				t.Fatalf("context delete: %v", err)
+			}
+
+			d.assertUntouched(t)
+			if _, err := loadTarget(t, path).GetContext("other"); err == nil {
+				t.Fatal("context \"other\" is still in the target file; delete wrote somewhere else")
+			}
+		})
+	}
+}
+
 // --config wins over STACKEYE_CONFIG, and both win over the default path.
 func TestConfigResolver_FlagBeatsEnv(t *testing.T) {
 	d := plantDecoy(t, "")

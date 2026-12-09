@@ -20,6 +20,8 @@ func setFlag(t *testing.T, v string) {
 func TestConfigPath_ResolutionOrder(t *testing.T) {
 	ResetManager()
 	t.Cleanup(ResetManager)
+	t.Setenv(EnvConfig, "")
+	SetConfigFlagGetter(nil)
 
 	def := sdkconfig.ConfigPath()
 	if got := ConfigPath(); got != def {
@@ -105,6 +107,9 @@ func TestManager_FollowsResolvedPath(t *testing.T) {
 
 	cfg.Preferences = NewPreferences()
 	cfg.Preferences.TelemetryPrompted = true
+	// Resolution moves back to a before Save: Save must still write to b,
+	// the file this config came from.
+	setFlag(t, a)
 	if err := Save(); err != nil {
 		t.Fatalf("Save(): %v", err)
 	}
