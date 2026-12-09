@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	cliconfig "github.com/StackEye-IO/stackeye-cli/internal/config"
 	"github.com/StackEye-IO/stackeye-go-sdk/config"
 	"github.com/spf13/cobra"
 )
@@ -168,7 +169,7 @@ func runContextUse(name string) error {
 	cfg.CurrentContext = name
 
 	// Save the configuration
-	if err := cfg.Save(); err != nil {
+	if err := cliconfig.SaveFile(cfg); err != nil {
 		// Restore previous context on save failure
 		cfg.CurrentContext = previousContext
 		return fmt.Errorf("failed to save configuration: %w", err)
@@ -297,7 +298,7 @@ func runContextDelete(name string) error {
 	}
 
 	// Save the configuration
-	if err := cfg.Save(); err != nil {
+	if err := cliconfig.SaveFile(cfg); err != nil {
 		return fmt.Errorf("failed to save configuration: %w", err)
 	}
 

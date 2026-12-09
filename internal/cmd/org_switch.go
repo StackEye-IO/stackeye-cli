@@ -103,7 +103,10 @@ func runOrgSwitch(ctx context.Context, identifier string) error {
 	currentCtx.OrganizationName = org.Name
 
 	// Save the updated config
-	if err := cfg.Save(); err != nil {
+	// Write back through the same manager to the file config.Load read
+	// (--config, STACKEYE_CONFIG, or the default), never the SDK's default
+	// path (stackeye-6972).
+	if err := config.Save(); err != nil {
 		return fmt.Errorf("failed to save config: %w", err)
 	}
 

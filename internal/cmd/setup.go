@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/StackEye-IO/stackeye-cli/internal/auth"
+	cliconfig "github.com/StackEye-IO/stackeye-cli/internal/config"
 	cliinteractive "github.com/StackEye-IO/stackeye-cli/internal/interactive"
 	sdkauth "github.com/StackEye-IO/stackeye-go-sdk/auth"
 	"github.com/StackEye-IO/stackeye-go-sdk/client"
@@ -348,23 +349,18 @@ func createNonInteractiveProbe(ctx context.Context, flags *setupFlags, apiKey st
 	return nil
 }
 
-// loadSetupConfig reads the config file that setup works on: the --config
-// path when it was given, otherwise the default location. It matches
-// root.go's loadConfig, so `setup --config X` never reads (and never sends the
-// API key from) the default ~/.config/stackeye/config.yaml (stackeye-6955).
+// loadSetupConfig reads the config file that setup works on, as resolved by
+// cliconfig.ConfigPath (--config, then STACKEYE_CONFIG, then the default). It
+// matches root.go's loadConfig, so `setup --config X` never reads (and never
+// sends the API key from) the default ~/.config/stackeye/config.yaml
+// (stackeye-6955, stackeye-6972).
 func loadSetupConfig() (*config.Config, error) {
-	if configFile != "" {
-		return config.LoadFrom(configFile)
-	}
-	return config.Load()
+	return cliconfig.LoadFile()
 }
 
 // saveSetupConfig writes cfg back to the file loadSetupConfig read.
 func saveSetupConfig(cfg *config.Config) error {
-	if configFile != "" {
-		return cfg.SaveTo(configFile)
-	}
-	return cfg.Save()
+	return cliconfig.SaveFile(cfg)
 }
 
 // runNonInteractiveStatus checks and reports the current configuration status.

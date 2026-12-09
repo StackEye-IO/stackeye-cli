@@ -32,6 +32,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sync"
 
 	sdkconfig "github.com/StackEye-IO/stackeye-go-sdk/config"
@@ -113,6 +114,35 @@ type Manager struct {
 	mu     sync.RWMutex
 	config *Config
 	loaded bool
+	// path is the file config was loaded from. Save writes back to it, and
+	// Load reloads when ConfigPath() no longer resolves to it.
+	path string
+}
+
+// configFlagGetter returns the value of the global --config flag. The cmd
+// package registers it at init so every read/write path in the CLI, including
+// packages that cannot import cmd (telemetry), resolves the same file.
+var (
+	configFlagMu     sync.RWMutex
+	configFlagGetter func() string
+)
+
+// SetConfigFlagGetter registers the function that returns the --config flag
+// value. Pass nil to clear it.
+func SetConfigFlagGetter(fn func() string) {
+	configFlagMu.Lock()
+	defer configFlagMu.Unlock()
+	configFlagGetter = fn
+}
+
+func configFlagValue() string {
+	configFlagMu.RLock()
+	fn := configFlagGetter
+	configFlagMu.RUnlock()
+	if fn == nil {
+		return ""
+	}
+	return fn()
 }
 
 var (
@@ -136,22 +166,26 @@ func ResetManager() {
 }
 
 // Load loads the configuration, applying environment variable overrides.
-// If STACKEYE_CONFIG is set, loads from that path; otherwise uses default location.
+// The file is the one ConfigPath() resolves (--config, then STACKEYE_CONFIG,
+// then the default location). A cached config is reused only while
+// ConfigPath() still resolves to the file it came from.
 func (m *Manager) Load() (*Config, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if m.loaded && m.config != nil {
+	path := ConfigPath()
+	if m.loaded && m.config != nil && m.path == path {
 		return m.config, nil
 	}
 
-	cfg, err := loadConfig()
+	cfg, err := loadConfig(path)
 	if err != nil {
 		return nil, err
 	}
 
 	m.config = cfg
 	m.loaded = true
+	m.path = path
 	return cfg, nil
 }
 
@@ -170,45 +204,40 @@ func (m *Manager) Reload() (*Config, error) {
 
 	m.loaded = false
 	m.config = nil
+	m.path = ""
 
-	cfg, err := loadConfig()
+	path := ConfigPath()
+	cfg, err := loadConfig(path)
 	if err != nil {
 		return nil, err
 	}
 
 	m.config = cfg
 	m.loaded = true
+	m.path = path
 	return cfg, nil
 }
 
-// Save persists the current configuration to disk.
-// Uses ConfigPath() to respect the STACKEYE_CONFIG environment variable.
+// Save persists the current configuration to the file it was loaded from,
+// never to the SDK's default path.
 func (m *Manager) Save() error {
 	m.mu.RLock()
 	cfg := m.config
+	path := m.path
 	m.mu.RUnlock()
 
 	if cfg == nil {
 		return errors.New("no configuration loaded")
 	}
 
-	// Use CLI's ConfigPath() which respects STACKEYE_CONFIG env var,
-	// instead of the SDK's Save() which uses the SDK's ConfigPath().
-	return cfg.SaveTo(ConfigPath())
+	return cfg.SaveTo(path)
 }
 
-// loadConfig loads configuration from file and applies environment overrides.
-func loadConfig() (*Config, error) {
-	var cfg *Config
-	var err error
-
-	// Check for custom config path
-	if configPath := os.Getenv(EnvConfig); configPath != "" {
-		cfg, err = sdkconfig.LoadFrom(configPath)
-	} else {
-		cfg, err = sdkconfig.Load()
-	}
-
+// loadConfig loads configuration from path and applies environment overrides.
+func loadConfig(path string) (*Config, error) {
+	// An empty path (no home directory) loads as an empty config, as the
+	// SDK's Load does; saving it then fails with ErrConfigPathEmpty.
+	cfg, err := sdkconfig.LoadFrom(path)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load config: %w", err)
 	}
@@ -232,6 +261,20 @@ func Load() (*Config, error) {
 // Save saves configuration using the default manager.
 func Save() error {
 	return GetManager().Save()
+}
+
+// LoadFile reads the config file ConfigPath() resolves, without the
+// STACKEYE_CONTEXT override or the manager cache. Commands that load, edit
+// and save the file (login, logout, setup, org switch, context, config) use
+// this with SaveFile so they never fall back to the SDK's default path.
+// A missing file yields an empty config, as with the SDK's LoadFrom.
+func LoadFile() (*Config, error) {
+	return sdkconfig.LoadFrom(ConfigPath())
+}
+
+// SaveFile writes cfg to the file ConfigPath() resolves.
+func SaveFile(cfg *Config) error {
+	return cfg.SaveTo(ConfigPath())
 }
 
 // GetAPIKey returns the effective API key, checking environment first.
@@ -299,7 +342,10 @@ func RequireAuth(cfg *Config) error {
 // EnsureConfigDir creates the configuration directory if it doesn't exist.
 // Returns the path to the config directory.
 func EnsureConfigDir() (string, error) {
-	dir := sdkconfig.ConfigDir()
+	dir := ConfigDir()
+	if dir == "" {
+		return "", sdkconfig.ErrConfigPathEmpty
+	}
 
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return "", fmt.Errorf("failed to create config directory: %w", err)
@@ -308,18 +354,31 @@ func EnsureConfigDir() (string, error) {
 	return dir, nil
 }
 
-// ConfigPath returns the path to the configuration file.
-// If STACKEYE_CONFIG is set, returns that path; otherwise returns default.
+// ConfigPath is the CLI's single config-file resolver. Every config read and
+// write goes through it. Resolution order:
+//
+//  1. the --config flag (registered via SetConfigFlagGetter)
+//  2. the STACKEYE_CONFIG environment variable
+//  3. the SDK default ($XDG_CONFIG_HOME/stackeye/config.yaml, ...)
+//
+// Returns "" only when no override is set and the home directory is unknown.
 func ConfigPath() string {
-	if configPath := os.Getenv(EnvConfig); configPath != "" {
-		return configPath
+	if p := configFlagValue(); p != "" {
+		return p
+	}
+	if p := os.Getenv(EnvConfig); p != "" {
+		return p
 	}
 	return sdkconfig.ConfigPath()
 }
 
-// ConfigDir returns the path to the configuration directory.
+// ConfigDir returns the directory containing the file ConfigPath() resolves.
 func ConfigDir() string {
-	return sdkconfig.ConfigDir()
+	p := ConfigPath()
+	if p == "" {
+		return ""
+	}
+	return filepath.Dir(p)
 }
 
 // NewConfig creates a new empty configuration.

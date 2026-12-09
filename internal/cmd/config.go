@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/StackEye-IO/stackeye-cli/internal/api"
+	cliconfig "github.com/StackEye-IO/stackeye-cli/internal/config"
 	cliinteractive "github.com/StackEye-IO/stackeye-cli/internal/interactive"
 	"github.com/StackEye-IO/stackeye-go-sdk/auth"
 	"github.com/StackEye-IO/stackeye-go-sdk/client"
@@ -104,7 +105,7 @@ func runConfigGet() error {
 	}
 
 	// Show config file path
-	fmt.Printf("Config File:        %s\n", config.ConfigPath())
+	fmt.Printf("Config File:        %s\n", cliconfig.ConfigPath())
 
 	return nil
 }
@@ -191,8 +192,8 @@ func runConfigSetKey(flags *configSetKeyFlags, args []string) error {
 		return fmt.Errorf("invalid API key format: must start with 'se_' followed by 64 hex characters")
 	}
 
-	// Load config
-	cfg, err := config.Load()
+	// Load config (--config, STACKEYE_CONFIG, or the default path)
+	cfg, err := cliconfig.LoadFile()
 	if err != nil {
 		return fmt.Errorf("failed to load config: %w", err)
 	}
@@ -229,12 +230,12 @@ func runConfigSetKey(flags *configSetKeyFlags, args []string) error {
 	cfg.SetContext(contextName, ctx)
 
 	// Save config
-	if err := cfg.Save(); err != nil {
+	if err := cliconfig.SaveFile(cfg); err != nil {
 		return fmt.Errorf("failed to save config: %w", err)
 	}
 
 	fmt.Printf("API key set for context '%s'\n", contextName)
-	fmt.Printf("Configuration saved to: %s\n", config.ConfigPath())
+	fmt.Printf("Configuration saved to: %s\n", cliconfig.ConfigPath())
 
 	return nil
 }
