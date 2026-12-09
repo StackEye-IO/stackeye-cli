@@ -102,10 +102,10 @@ func RunIsolated(m *testing.M) int {
 	}
 
 	// Transports built from http.DefaultTransport (http.DefaultClient, any
-	// http.Client with a nil Transport) are refused before dialing.
-	origDefault := http.DefaultTransport
-	http.DefaultTransport = &guardTransport{next: origDefault}
-	defer func() { http.DefaultTransport = origDefault }()
+	// http.Client with a nil Transport) are refused before dialing. It is
+	// never restored: the process exits right after m.Run, and restoring it
+	// would race with goroutines a test left in flight (go test -race).
+	http.DefaultTransport = &guardTransport{next: http.DefaultTransport}
 
 	code := m.Run()
 
