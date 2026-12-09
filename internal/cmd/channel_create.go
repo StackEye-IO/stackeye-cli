@@ -100,12 +100,9 @@ Supported Channel Types:
               Requires: --url (optional: --method, --headers)
   pagerduty   Create incidents in PagerDuty
               Requires: --routing-key (optional: --severity)
-  discord     Post to Discord channels via webhooks
-              Requires: --webhook-url
-  teams       Post to Microsoft Teams channels
-              Requires: --webhook-url
-  sms         Send SMS text messages (requires SMS plan)
-              Requires: --phone-number
+
+Coming soon (not available yet, the API refuses to create these):
+  discord, teams, sms
 
 Examples:
   # Create an email channel
@@ -125,17 +122,6 @@ Examples:
   stackeye channel create --name "On-Call" --type pagerduty \
     --routing-key {pagerduty-routing-key} --severity critical
 
-  # Create a Discord channel
-  stackeye channel create --name "Discord Alerts" --type discord \
-    --webhook-url {discord-webhook-url}
-
-  # Create a Teams channel
-  stackeye channel create --name "Teams Alerts" --type teams \
-    --webhook-url {teams-webhook-url}
-
-  # Create an SMS channel
-  stackeye channel create --name "Emergency" --type sms --phone-number {phone-e164}
-
   # Create a channel from YAML file
   stackeye channel create --from-file channel.yaml
 
@@ -148,17 +134,17 @@ Examples:
 
 	// Required flags (unless using --from-file)
 	cmd.Flags().StringVar(&flags.name, "name", "", "channel name")
-	cmd.Flags().StringVar(&flags.channelType, "type", "", "channel type: email, slack, webhook, pagerduty, discord, teams, sms")
+	cmd.Flags().StringVar(&flags.channelType, "type", "", "channel type: email, slack, webhook, pagerduty (discord, teams and sms are coming soon)")
 
 	// Type-specific flags
 	cmd.Flags().StringVar(&flags.email, "email", "", "email address (for email type)")
-	cmd.Flags().StringVar(&flags.webhookURL, "webhook-url", "", "webhook URL (for slack, discord, teams types)")
+	cmd.Flags().StringVar(&flags.webhookURL, "webhook-url", "", "webhook URL (for slack type)")
 	cmd.Flags().StringVar(&flags.url, "url", "", "endpoint URL (for webhook type)")
 	cmd.Flags().StringVar(&flags.method, "method", "POST", "HTTP method (for webhook type)")
 	cmd.Flags().StringVar(&flags.headers, "headers", "", "HTTP headers as JSON object (for webhook type)")
 	cmd.Flags().StringVar(&flags.routingKey, "routing-key", "", "routing key (for pagerduty type)")
 	cmd.Flags().StringVar(&flags.severity, "severity", "critical", "severity level: critical, error, warning, info (for pagerduty type)")
-	cmd.Flags().StringVar(&flags.phoneNumber, "phone-number", "", "phone number in E.164 format (for sms type)")
+	cmd.Flags().StringVar(&flags.phoneNumber, "phone-number", "", "phone number in E.164 format (sms is coming soon)")
 
 	// Optional flags
 	cmd.Flags().BoolVar(&flags.enabled, "enabled", true, "whether the channel is enabled")
@@ -207,7 +193,7 @@ func runChannelCreate(ctx context.Context, flags *channelCreateFlags) error {
 
 	channel, err := client.CreateChannel(reqCtx, apiClient, req)
 	if err != nil {
-		return fmt.Errorf("failed to create channel: %w", err)
+		return channelCreateError(err)
 	}
 
 	// Print the created channel using the configured output format
@@ -227,6 +213,10 @@ func buildRequestFromFlags(flags *channelCreateFlags) (*client.CreateChannelRequ
 	// Validate channel type
 	channelType := client.ChannelType(strings.ToLower(flags.channelType))
 	if err := validateChannelType(channelType); err != nil {
+		return nil, err
+	}
+
+	if err := refuseNotAvailableChannelType(channelType); err != nil {
 		return nil, err
 	}
 
@@ -272,6 +262,10 @@ func buildRequestFromYAML(filePath string) (*client.CreateChannelRequest, error)
 		return nil, err
 	}
 
+	if err := refuseNotAvailableChannelType(channelType); err != nil {
+		return nil, err
+	}
+
 	// Build config from YAML
 	config, err := buildChannelConfigFromYAML(channelType, &cfg)
 	if err != nil {
@@ -286,6 +280,35 @@ func buildRequestFromYAML(filePath string) (*client.CreateChannelRequest, error)
 	}
 
 	return req, nil
+}
+
+// comingSoonChannelTypes are channel types the API implements but does not offer
+// yet: creating one returns 400 channel_type_not_available (stackeye-6825).
+// They stay valid for validateChannelType so that listing and filtering existing
+// channels keeps working; only creation is refused. Remove a type here once the
+// API makes it generally available.
+var comingSoonChannelTypes = map[client.ChannelType]bool{
+	client.ChannelTypeDiscord: true,
+	client.ChannelTypeTeams:   true,
+	client.ChannelTypeSMS:     true,
+}
+
+// refuseNotAvailableChannelType refuses a coming-soon channel type locally, so
+// the user learns about it before any request is built or sent.
+func refuseNotAvailableChannelType(t client.ChannelType) error {
+	if !comingSoonChannelTypes[t] {
+		return nil
+	}
+	return fmt.Errorf("channel type %q is coming soon and not available yet; use one of: email, slack, webhook, pagerduty", string(t))
+}
+
+// channelCreateError turns the API's channel_type_not_available response into a
+// friendly message and wraps every other failure unchanged.
+func channelCreateError(err error) error {
+	if client.IsChannelTypeNotAvailable(err) || client.GetErrorCode(err) == client.ErrorCodeChannelTypeNotAvailable {
+		return fmt.Errorf("this channel type is coming soon and not available yet; use one of: email, slack, webhook, pagerduty: %w", err)
+	}
+	return fmt.Errorf("failed to create channel: %w", err)
 }
 
 // validateChannelType validates the channel type value.
