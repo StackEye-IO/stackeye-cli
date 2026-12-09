@@ -141,11 +141,15 @@ func loadTarget(t *testing.T, path string) *sdkconfig.Config {
 // resolverModes selects the config file with --config or STACKEYE_CONFIG.
 var resolverModes = []string{"flag", "env"}
 
-// prepareRoot resets global CLI state and selects target by mode. It returns
-// the args to put before the command (the --config flag in "flag" mode).
+// prepareRoot resets global CLI state and every flag in rootCmd's tree, and
+// selects target by mode. It returns the args to put before the command (the
+// --config flag in "flag" mode).
 func prepareRoot(t *testing.T, mode, target string) []string {
 	t.Helper()
 	reset := func() {
+		// Flags first: resetting a flag writes its default into the bound
+		// variable, and resetGlobalState then sets the rest of the globals.
+		resetCommandFlags(t, rootCmd)
 		resetGlobalState()
 		cliconfig.ResetManager()
 		telemetry.ResetClient()
@@ -353,7 +357,7 @@ func TestConfigResolver_SetupStatus_IgnoresDefaultConfig(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "setup.yaml")
 			writeTargetConfig(t, path, target.URL)
 
-			if err := runRootWithConfig(t, mode, path, "setup", "--no-input", "--api-key", ""); err != nil {
+			if err := runRootWithConfig(t, mode, path, "setup", "--no-input"); err != nil {
 				t.Fatalf("setup --no-input: %v", err)
 			}
 
