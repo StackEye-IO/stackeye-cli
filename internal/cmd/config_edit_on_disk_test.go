@@ -101,6 +101,8 @@ func TestConfigEdit_FlagOverridesAreNotSaved(t *testing.T) {
 			},
 		},
 		{
+			// A guard only: org switch already edited the on-disk file
+			// before stackeye-6975, so this case passes on the old code too.
 			name: "org switch",
 			args: []string{"org", "switch", "new-org"},
 			check: func(t *testing.T, path string) {
@@ -140,6 +142,25 @@ func TestConfigEdit_ContextUseIgnoresContextFlag(t *testing.T) {
 
 	if got := loadTarget(t, path).CurrentContext; got != "other" {
 		t.Fatalf("current_context = %q, want other", got)
+	}
+}
+
+// `--context other context delete other` deletes "other" and keeps the file's
+// current_context. It used to save the --context override as the current
+// context and then clear it, leaving the file with no current context.
+func TestConfigEdit_ContextDeleteIgnoresContextFlag(t *testing.T) {
+	path := writeEditConfig(t, "http://127.0.0.1:1")
+
+	if err := runRootWithConfig(t, "flag", path, "--context", "other", "context", "delete", "other"); err != nil {
+		t.Fatalf("context delete: %v", err)
+	}
+
+	cfg := loadTarget(t, path)
+	if _, err := cfg.GetContext("other"); err == nil {
+		t.Fatal("context \"other\" was not deleted")
+	}
+	if cfg.CurrentContext != "target" {
+		t.Fatalf("current_context = %q, want target", cfg.CurrentContext)
 	}
 }
 
