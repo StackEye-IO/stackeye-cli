@@ -4,6 +4,7 @@ package cmd
 import (
 	"fmt"
 
+	cliconfig "github.com/StackEye-IO/stackeye-cli/internal/config"
 	"github.com/StackEye-IO/stackeye-go-sdk/config"
 	"github.com/spf13/cobra"
 )
@@ -52,7 +53,7 @@ Examples:
 // runLogout executes the logout operation.
 func runLogout(flags *logoutFlags) error {
 	// Load configuration
-	cfg, err := config.Load()
+	cfg, err := cliconfig.LoadFile()
 	if err != nil {
 		return fmt.Errorf("failed to load configuration: %w", err)
 	}
@@ -97,7 +98,7 @@ func logoutCurrent(cfg *config.Config) error {
 	ctx.APIKey = ""
 
 	// Save configuration
-	if err := cfg.Save(); err != nil {
+	if err := cliconfig.SaveFile(cfg); err != nil {
 		return fmt.Errorf("failed to save configuration: %w", err)
 	}
 
@@ -132,7 +133,7 @@ func logoutAll(cfg *config.Config) error {
 	}
 
 	// Save configuration
-	if err := cfg.Save(); err != nil {
+	if err := cliconfig.SaveFile(cfg); err != nil {
 		return fmt.Errorf("failed to save configuration: %w", err)
 	}
 

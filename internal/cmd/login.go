@@ -12,6 +12,7 @@ import (
 
 	"github.com/StackEye-IO/stackeye-cli/internal/api"
 	"github.com/StackEye-IO/stackeye-cli/internal/auth"
+	cliconfig "github.com/StackEye-IO/stackeye-cli/internal/config"
 	"github.com/StackEye-IO/stackeye-go-sdk/client"
 	"github.com/StackEye-IO/stackeye-go-sdk/config"
 	"github.com/spf13/cobra"
@@ -249,8 +250,8 @@ func completeLogin(apiURL, apiKey, orgID, orgName string, debug bool) error {
 	// Generate context name
 	contextName := generateContextName(orgName, apiURL)
 
-	// Load or create config
-	cfg, err := config.Load()
+	// Load or create config (--config, STACKEYE_CONFIG, or the default path)
+	cfg, err := cliconfig.LoadFile()
 	if err != nil {
 		return fmt.Errorf("failed to load config: %w", err)
 	}
@@ -280,7 +281,7 @@ func completeLogin(apiURL, apiKey, orgID, orgName string, debug bool) error {
 	cfg.SetContext(contextName, newCtx)
 	cfg.CurrentContext = contextName
 
-	if err := cfg.Save(); err != nil {
+	if err := cliconfig.SaveFile(cfg); err != nil {
 		return fmt.Errorf("failed to save config: %w", err)
 	}
 
@@ -291,7 +292,7 @@ func completeLogin(apiURL, apiKey, orgID, orgName string, debug bool) error {
 	fmt.Printf("  Context:      %s\n", contextName)
 	fmt.Printf("  API URL:      %s\n", apiURL)
 	fmt.Println()
-	fmt.Println("Credentials saved to:", config.ConfigPath())
+	fmt.Println("Credentials saved to:", cliconfig.ConfigPath())
 
 	return nil
 }
@@ -299,7 +300,7 @@ func completeLogin(apiURL, apiKey, orgID, orgName string, debug bool) error {
 // checkExistingAuth checks if user is already authenticated to this API URL.
 // If so, prompts for confirmation before proceeding.
 func checkExistingAuth(apiURL string) error {
-	cfg, err := config.Load()
+	cfg, err := cliconfig.LoadFile()
 	if err != nil {
 		// No config or load error, proceed with login
 		return nil

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/StackEye-IO/stackeye-cli/internal/api"
+	cliconfig "github.com/StackEye-IO/stackeye-cli/internal/config"
 	"github.com/StackEye-IO/stackeye-cli/internal/debug"
 	clierrors "github.com/StackEye-IO/stackeye-cli/internal/errors"
 	cliinteractive "github.com/StackEye-IO/stackeye-cli/internal/interactive"
@@ -69,6 +70,10 @@ For more information about a command:
 }
 
 func init() {
+	// Route every config read/write (here, in commands, and in telemetry)
+	// through one resolver: --config, then STACKEYE_CONFIG, then the default.
+	cliconfig.SetConfigFlagGetter(func() string { return configFile })
+
 	// Wire up the API client helper to use our config getter
 	api.SetConfigGetter(GetConfig)
 
@@ -145,16 +150,9 @@ func init() {
 // loadConfig loads the configuration file and applies flag overrides.
 // Called by PersistentPreRunE before any subcommand executes.
 func loadConfig() error {
-	var cfg *config.Config
-	var err error
-
-	// Load config from custom path or default location
-	if configFile != "" {
-		cfg, err = config.LoadFrom(configFile)
-	} else {
-		cfg, err = config.Load()
-	}
-
+	// Load config from --config, STACKEYE_CONFIG, or the default location.
+	configPath := cliconfig.ConfigPath()
+	cfg, err := cliconfig.LoadFile()
 	if err != nil {
 		// Config read/parse errors are fatal
 		return fmt.Errorf("failed to load configuration: %w", err)
@@ -242,7 +240,7 @@ func loadConfig() error {
 	}
 
 	loadedConfig = cfg
-	debug.ConfigLoaded(configFile, cfg.CurrentContext)
+	debug.ConfigLoaded(configPath, cfg.CurrentContext)
 	return nil
 }
 
