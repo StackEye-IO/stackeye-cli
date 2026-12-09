@@ -142,11 +142,23 @@ func runContextList() error {
 	return nil
 }
 
+// loadContextFile reads the config file for a command that edits and saves
+// it. It must not use GetConfig(): root merges --output, --debug, --timeout,
+// --no-color and --context into that config, and saving it would write those
+// one-run overrides to disk (stackeye-6975).
+func loadContextFile() (*config.Config, error) {
+	cfg, err := cliconfig.LoadFile()
+	if err != nil {
+		return nil, fmt.Errorf("failed to load configuration: %w", err)
+	}
+	return cfg, nil
+}
+
 // runContextUse executes the context use command.
 func runContextUse(name string) error {
-	cfg := GetConfig()
-	if cfg == nil {
-		return fmt.Errorf("configuration not loaded")
+	cfg, err := loadContextFile()
+	if err != nil {
+		return err
 	}
 
 	// Validate the context exists
@@ -164,14 +176,9 @@ func runContextUse(name string) error {
 		return nil
 	}
 
-	// Update current context
-	previousContext := cfg.CurrentContext
+	// Update current context and save the configuration
 	cfg.CurrentContext = name
-
-	// Save the configuration
 	if err := cliconfig.SaveFile(cfg); err != nil {
-		// Restore previous context on save failure
-		cfg.CurrentContext = previousContext
 		return fmt.Errorf("failed to save configuration: %w", err)
 	}
 
@@ -275,14 +282,13 @@ Examples:
 
 // runContextDelete executes the context delete command.
 func runContextDelete(name string) error {
-	cfg := GetConfig()
-	if cfg == nil {
-		return fmt.Errorf("configuration not loaded")
+	cfg, err := loadContextFile()
+	if err != nil {
+		return err
 	}
 
 	// Check if the context exists before attempting to delete
-	_, err := cfg.GetContext(name)
-	if err != nil {
+	if _, err := cfg.GetContext(name); err != nil {
 		if errors.Is(err, config.ErrNilContext) {
 			return fmt.Errorf("context %q is invalid", name)
 		}

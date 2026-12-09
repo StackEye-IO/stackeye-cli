@@ -189,12 +189,15 @@ func setupTestConfigWithURL(t *testing.T, serverURL string) {
 		},
 	}
 
-	api.SetConfigGetter(func() *config.Config {
+	prev := api.SetConfigGetter(func() *config.Config {
 		return cfg
 	})
 
+	// Restore root's getter, not nil: a nil getter makes every later test
+	// that runs a command through rootCmd fail with "configuration not
+	// loaded" (stackeye-6975).
 	t.Cleanup(func() {
-		api.SetConfigGetter(nil)
+		api.SetConfigGetter(prev)
 	})
 }
 

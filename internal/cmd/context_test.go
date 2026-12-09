@@ -3,11 +3,34 @@ package cmd
 import (
 	"bytes"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/StackEye-IO/stackeye-go-sdk/config"
 )
+
+// useContextFile writes cfg to a temp config file and points the resolver at
+// it, as `--config <file>` would. context use/delete edit the file on disk,
+// not the root's in-memory config (stackeye-6975). It returns a function that
+// reloads the file.
+func useContextFile(t *testing.T, cfg *config.Config) func() *config.Config {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := cfg.SaveTo(path); err != nil {
+		t.Fatalf("write test config: %v", err)
+	}
+	configFile = path
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
+	return func() *config.Config {
+		t.Helper()
+		got, err := config.LoadFrom(path)
+		if err != nil {
+			t.Fatalf("reload test config: %v", err)
+		}
+		return got
+	}
+}
 
 func TestNewContextCmd(t *testing.T) {
 	cmd := NewContextCmd()
@@ -511,12 +534,6 @@ func TestRunContextCurrent_NilContextValue(t *testing.T) {
 }
 
 func TestRunContextUse_Success(t *testing.T) {
-	// Use a temp directory for config to avoid writing to user's real config file.
-	tmpDir := t.TempDir()
-	originalXDG := os.Getenv("XDG_CONFIG_HOME")
-	os.Setenv("XDG_CONFIG_HOME", tmpDir)
-	defer os.Setenv("XDG_CONFIG_HOME", originalXDG)
-
 	// Create config with multiple contexts
 	cfg := config.NewConfig()
 	cfg.CurrentContext = "prod"
@@ -530,8 +547,7 @@ func TestRunContextUse_Success(t *testing.T) {
 		OrganizationName: "Acme Dev",
 		APIKey:           "se_dev45600000000000000000000000000000000000000000000000000000",
 	})
-	loadedConfig = cfg
-	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
+	reload := useContextFile(t, cfg)
 
 	// Capture stdout
 	old := os.Stdout
@@ -551,8 +567,8 @@ func TestRunContextUse_Success(t *testing.T) {
 		t.Fatalf("expected no error, got %v", err)
 	}
 
-	if cfg.CurrentContext != "dev" {
-		t.Errorf("expected CurrentContext to be 'dev', got %q", cfg.CurrentContext)
+	if got := reload().CurrentContext; got != "dev" {
+		t.Errorf("expected saved CurrentContext to be 'dev', got %q", got)
 	}
 	if !strings.Contains(output, "Switched to context") {
 		t.Errorf("expected output to contain 'Switched to context', got %q", output)
@@ -571,8 +587,7 @@ func TestRunContextUse_AlreadyUsing(t *testing.T) {
 		OrganizationName: "Acme Corp",
 		APIKey:           "se_test123",
 	})
-	loadedConfig = cfg
-	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
+	useContextFile(t, cfg)
 
 	// Capture stdout
 	old := os.Stdout
@@ -605,8 +620,7 @@ func TestRunContextUse_NotFound(t *testing.T) {
 		APIURL: "https://api.stackeye.io",
 		APIKey: "se_test123",
 	})
-	loadedConfig = cfg
-	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
+	useContextFile(t, cfg)
 
 	err := runContextUse("nonexistent")
 
@@ -618,16 +632,46 @@ func TestRunContextUse_NotFound(t *testing.T) {
 	}
 }
 
-func TestRunContextUse_NilConfig(t *testing.T) {
-	loadedConfig = nil
+// With no config file there are no contexts to switch to.
+func TestRunContextUse_NoConfigFile(t *testing.T) {
+	resetGlobalState()
+	t.Cleanup(resetGlobalState)
+	configFile = filepath.Join(t.TempDir(), "missing.yaml")
 
 	err := runContextUse("somecontext")
 
 	if err == nil {
-		t.Error("expected error for nil config, got nil")
+		t.Fatal("expected error for missing config file, got nil")
 	}
-	if !strings.Contains(err.Error(), "configuration not loaded") {
-		t.Errorf("expected error to contain 'configuration not loaded', got %q", err.Error())
+	if !strings.Contains(err.Error(), "not found") {
+		t.Errorf("expected error to contain 'not found', got %q", err.Error())
+	}
+	if _, statErr := os.Stat(configFile); !os.IsNotExist(statErr) {
+		t.Errorf("a failed context use created %s", configFile)
+	}
+}
+
+// A config file that does not parse is reported, not overwritten.
+func TestRunContextUseAndDelete_UnreadableConfigFile(t *testing.T) {
+	for name, run := range map[string]func(string) error{"use": runContextUse, "delete": runContextDelete} {
+		t.Run(name, func(t *testing.T) {
+			resetGlobalState()
+			t.Cleanup(resetGlobalState)
+			configFile = filepath.Join(t.TempDir(), "bad.yaml")
+			bad := []byte("contexts: [this is not a map\n")
+			if err := os.WriteFile(configFile, bad, 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			err := run("somecontext")
+
+			if err == nil || !strings.Contains(err.Error(), "failed to load configuration") {
+				t.Fatalf("expected a load error, got %v", err)
+			}
+			if got, _ := os.ReadFile(configFile); !bytes.Equal(got, bad) {
+				t.Errorf("unreadable config file was rewritten:\n%s", got)
+			}
+		})
 	}
 }
 
@@ -641,8 +685,7 @@ func TestRunContextUse_NilContext(t *testing.T) {
 	})
 	// Simulate nil context value
 	cfg.Contexts["nilctx"] = nil
-	loadedConfig = cfg
-	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
+	useContextFile(t, cfg)
 
 	err := runContextUse("nilctx")
 
@@ -655,13 +698,6 @@ func TestRunContextUse_NilContext(t *testing.T) {
 }
 
 func TestRunContextUse_NoOrgName(t *testing.T) {
-	// Use a temp directory for config to avoid writing to user's real config file.
-	// This prevents the test from corrupting the user's actual configuration.
-	tmpDir := t.TempDir()
-	originalXDG := os.Getenv("XDG_CONFIG_HOME")
-	os.Setenv("XDG_CONFIG_HOME", tmpDir)
-	defer os.Setenv("XDG_CONFIG_HOME", originalXDG)
-
 	// Create config with context without org name
 	cfg := config.NewConfig()
 	cfg.CurrentContext = "default"
@@ -674,8 +710,7 @@ func TestRunContextUse_NoOrgName(t *testing.T) {
 		APIKey: "se_staging0000000000000000000000000000000000000000000000000000",
 		// No OrganizationName
 	})
-	loadedConfig = cfg
-	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
+	useContextFile(t, cfg)
 
 	// Capture stdout
 	old := os.Stdout
@@ -691,15 +726,15 @@ func TestRunContextUse_NoOrgName(t *testing.T) {
 	_, _ = buf.ReadFrom(r)
 	output := buf.String()
 
-	// Save might fail, but if it succeeds, output should not have org name in parens
-	if err == nil {
-		// Check that no parentheses appear (since there's no org name set)
-		if strings.Contains(output, "(") && strings.Contains(output, ")") {
-			t.Error("expected output not to contain parentheses when org name is not set")
-		}
-		if !strings.Contains(output, "Switched to context") {
-			t.Errorf("expected output to contain 'Switched to context', got %q", output)
-		}
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	// Check that no parentheses appear (since there's no org name set)
+	if strings.Contains(output, "(") && strings.Contains(output, ")") {
+		t.Error("expected output not to contain parentheses when org name is not set")
+	}
+	if !strings.Contains(output, "Switched to context") {
+		t.Errorf("expected output to contain 'Switched to context', got %q", output)
 	}
 }
 
@@ -739,12 +774,6 @@ func TestNewContextDeleteCmd_Aliases(t *testing.T) {
 }
 
 func TestRunContextDelete_Success(t *testing.T) {
-	// Use a temp directory for config to avoid writing to user's real config file.
-	tmpDir := t.TempDir()
-	originalXDG := os.Getenv("XDG_CONFIG_HOME")
-	os.Setenv("XDG_CONFIG_HOME", tmpDir)
-	defer os.Setenv("XDG_CONFIG_HOME", originalXDG)
-
 	// Create config with multiple contexts
 	cfg := config.NewConfig()
 	cfg.CurrentContext = "prod"
@@ -758,8 +787,7 @@ func TestRunContextDelete_Success(t *testing.T) {
 		OrganizationName: "Acme Dev",
 		APIKey:           "se_dev45600000000000000000000000000000000000000000000000000000",
 	})
-	loadedConfig = cfg
-	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
+	reload := useContextFile(t, cfg)
 
 	// Capture stdout
 	old := os.Stdout
@@ -778,6 +806,7 @@ func TestRunContextDelete_Success(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
+	cfg = reload()
 
 	// Check context was deleted
 	if cfg.HasContext("dev") {
@@ -804,12 +833,6 @@ func TestRunContextDelete_Success(t *testing.T) {
 }
 
 func TestRunContextDelete_DeletesCurrentContext(t *testing.T) {
-	// Use a temp directory for config to avoid writing to user's real config file.
-	tmpDir := t.TempDir()
-	originalXDG := os.Getenv("XDG_CONFIG_HOME")
-	os.Setenv("XDG_CONFIG_HOME", tmpDir)
-	defer os.Setenv("XDG_CONFIG_HOME", originalXDG)
-
 	// Create config with current context as target
 	cfg := config.NewConfig()
 	cfg.CurrentContext = "dev"
@@ -823,8 +846,7 @@ func TestRunContextDelete_DeletesCurrentContext(t *testing.T) {
 		OrganizationName: "Acme Dev",
 		APIKey:           "se_dev45600000000000000000000000000000000000000000000000000000",
 	})
-	loadedConfig = cfg
-	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
+	reload := useContextFile(t, cfg)
 
 	// Capture stdout
 	old := os.Stdout
@@ -843,6 +865,7 @@ func TestRunContextDelete_DeletesCurrentContext(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
+	cfg = reload()
 
 	// Check context was deleted
 	if cfg.HasContext("dev") {
@@ -866,12 +889,6 @@ func TestRunContextDelete_DeletesCurrentContext(t *testing.T) {
 }
 
 func TestRunContextDelete_DeletesOnlyContext(t *testing.T) {
-	// Use a temp directory for config to avoid writing to user's real config file.
-	tmpDir := t.TempDir()
-	originalXDG := os.Getenv("XDG_CONFIG_HOME")
-	os.Setenv("XDG_CONFIG_HOME", tmpDir)
-	defer os.Setenv("XDG_CONFIG_HOME", originalXDG)
-
 	// Create config with only one context
 	cfg := config.NewConfig()
 	cfg.CurrentContext = "only"
@@ -880,8 +897,7 @@ func TestRunContextDelete_DeletesOnlyContext(t *testing.T) {
 		OrganizationName: "Only Org",
 		APIKey:           "se_only12300000000000000000000000000000000000000000000000000000",
 	})
-	loadedConfig = cfg
-	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
+	reload := useContextFile(t, cfg)
 
 	// Capture stdout
 	old := os.Stdout
@@ -900,6 +916,7 @@ func TestRunContextDelete_DeletesOnlyContext(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
+	cfg = reload()
 
 	// Check context was deleted
 	if cfg.HasContext("only") {
@@ -923,8 +940,7 @@ func TestRunContextDelete_NotFound(t *testing.T) {
 		APIURL: "https://api.stackeye.io",
 		APIKey: "se_test123",
 	})
-	loadedConfig = cfg
-	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
+	useContextFile(t, cfg)
 
 	err := runContextDelete("nonexistent")
 
@@ -936,16 +952,22 @@ func TestRunContextDelete_NotFound(t *testing.T) {
 	}
 }
 
-func TestRunContextDelete_NilConfig(t *testing.T) {
-	loadedConfig = nil
+// With no config file there are no contexts to delete.
+func TestRunContextDelete_NoConfigFile(t *testing.T) {
+	resetGlobalState()
+	t.Cleanup(resetGlobalState)
+	configFile = filepath.Join(t.TempDir(), "missing.yaml")
 
 	err := runContextDelete("somecontext")
 
 	if err == nil {
-		t.Error("expected error for nil config, got nil")
+		t.Fatal("expected error for missing config file, got nil")
 	}
-	if !strings.Contains(err.Error(), "configuration not loaded") {
-		t.Errorf("expected error to contain 'configuration not loaded', got %q", err.Error())
+	if !strings.Contains(err.Error(), "not found") {
+		t.Errorf("expected error to contain 'not found', got %q", err.Error())
+	}
+	if _, statErr := os.Stat(configFile); !os.IsNotExist(statErr) {
+		t.Errorf("a failed context delete created %s", configFile)
 	}
 }
 
@@ -959,8 +981,7 @@ func TestRunContextDelete_NilContext(t *testing.T) {
 	})
 	// Simulate nil context value
 	cfg.Contexts["nilctx"] = nil
-	loadedConfig = cfg
-	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
+	useContextFile(t, cfg)
 
 	err := runContextDelete("nilctx")
 
