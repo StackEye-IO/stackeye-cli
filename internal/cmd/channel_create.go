@@ -305,7 +305,7 @@ func refuseNotAvailableChannelType(t client.ChannelType) error {
 // channelCreateError turns the API's channel_type_not_available response into a
 // friendly message and wraps every other failure unchanged.
 func channelCreateError(err error) error {
-	if client.IsChannelTypeNotAvailable(err) {
+	if client.IsChannelTypeNotAvailable(err) || client.GetErrorCode(err) == client.ErrorCodeChannelTypeNotAvailable {
 		return fmt.Errorf("this channel type is coming soon and not available yet; use one of: email, slack, webhook, pagerduty: %w", err)
 	}
 	return fmt.Errorf("failed to create channel: %w", err)

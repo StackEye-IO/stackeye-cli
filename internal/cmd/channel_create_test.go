@@ -1051,7 +1051,7 @@ func TestChannelCreateError(t *testing.T) {
 	if !strings.Contains(got.Error(), "coming soon") {
 		t.Errorf("expected friendly message, got %v", got)
 	}
-	if !client.IsChannelTypeNotAvailable(got) {
+	if client.GetErrorCode(got) != client.ErrorCodeChannelTypeNotAvailable {
 		t.Error("friendly error must still wrap the API error")
 	}
 
