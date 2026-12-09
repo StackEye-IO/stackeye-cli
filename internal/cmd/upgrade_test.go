@@ -5,9 +5,12 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync/atomic"
 	"testing"
 
 	sdkupdate "github.com/StackEye-IO/stackeye-go-sdk/update"
@@ -168,19 +171,24 @@ func TestGetSpecificRelease_EmptyTag(t *testing.T) {
 }
 
 func TestGetSpecificRelease_TagNormalization(t *testing.T) {
-	// Create a real updater
-	updater := sdkupdate.NewUpdater("test/repo", "1.0.0")
+	// Point the updater at a local server (stackeye-6955: tests must not
+	// reach api.github.com) and record the path it requests.
+	var gotPath atomic.Value
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath.Store(r.URL.Path)
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
 
-	// This will fail because the repo doesn't exist, but we can verify
-	// the tag normalization by checking the error message
-	_, err := getSpecificRelease(context.Background(), updater, "1.0.0")
-	if err == nil {
-		// If somehow it succeeds, that's fine too
-		return
+	updater := sdkupdate.NewUpdater("test/repo", "1.0.0", sdkupdate.WithAPIURL(srv.URL))
+
+	if _, err := getSpecificRelease(context.Background(), updater, "1.0.0"); err == nil {
+		t.Fatal("expected an error for a release the server does not have")
 	}
 
-	// The error should mention "v1.0.0" not "1.0.0", showing normalization worked
-	// (network error or not found error expected)
+	if got, _ := gotPath.Load().(string); got != "/repos/test/repo/releases/tags/v1.0.0" {
+		t.Fatalf("requested path = %q, want the tag normalized to v1.0.0", got)
+	}
 }
 
 // TestUpgradeCommand_DevBuild tests behavior with dev builds.

@@ -45,6 +45,7 @@ func TestRunContextList_NoContexts(t *testing.T) {
 	// Create empty config
 	cfg := config.NewConfig()
 	loadedConfig = cfg
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 
 	// Capture stdout
 	old := os.Stdout
@@ -86,6 +87,7 @@ func TestRunContextList_WithContexts(t *testing.T) {
 		APIKey:           "se_dev456",
 	})
 	loadedConfig = cfg
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 
 	// Capture stdout
 	old := os.Stdout
@@ -147,6 +149,7 @@ func TestRunContextList_NoOrgName(t *testing.T) {
 		APIKey: "se_test123",
 	})
 	loadedConfig = cfg
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 
 	// Capture stdout
 	old := os.Stdout
@@ -195,6 +198,7 @@ func TestRunContextList_DefaultAPIURL(t *testing.T) {
 		APIKey:           "se_test123",
 	})
 	loadedConfig = cfg
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 
 	// Capture stdout
 	old := os.Stdout
@@ -232,6 +236,7 @@ func TestRunContextList_NilContextValue(t *testing.T) {
 	// Simulate nil context value (can happen with empty YAML entry)
 	cfg.Contexts["nilctx"] = nil
 	loadedConfig = cfg
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 
 	// Capture stdout
 	old := os.Stdout
@@ -270,6 +275,7 @@ func TestRunContextList_LongNames(t *testing.T) {
 		APIKey:           "se_test123",
 	})
 	loadedConfig = cfg
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 
 	// Capture stdout
 	old := os.Stdout
@@ -332,6 +338,7 @@ func TestRunContextCurrent_Success(t *testing.T) {
 		APIKey:           "se_test123",
 	})
 	loadedConfig = cfg
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 
 	// Capture stdout
 	old := os.Stdout
@@ -371,6 +378,7 @@ func TestRunContextCurrent_NoCurrentContext(t *testing.T) {
 	// Create empty config with no current context
 	cfg := config.NewConfig()
 	loadedConfig = cfg
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 
 	// Capture stdout
 	old := os.Stdout
@@ -422,6 +430,7 @@ func TestRunContextCurrent_NoOrgName(t *testing.T) {
 		// No OrganizationName
 	})
 	loadedConfig = cfg
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 
 	// Capture stdout
 	old := os.Stdout
@@ -457,6 +466,7 @@ func TestRunContextCurrent_DefaultAPIURL(t *testing.T) {
 		APIKey:           "se_test123",
 	})
 	loadedConfig = cfg
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 
 	// Capture stdout
 	old := os.Stdout
@@ -488,6 +498,7 @@ func TestRunContextCurrent_NilContextValue(t *testing.T) {
 	cfg.CurrentContext = "nilctx"
 	cfg.Contexts["nilctx"] = nil
 	loadedConfig = cfg
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 
 	err := runContextCurrent()
 
@@ -520,6 +531,7 @@ func TestRunContextUse_Success(t *testing.T) {
 		APIKey:           "se_dev45600000000000000000000000000000000000000000000000000000",
 	})
 	loadedConfig = cfg
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 
 	// Capture stdout
 	old := os.Stdout
@@ -560,6 +572,7 @@ func TestRunContextUse_AlreadyUsing(t *testing.T) {
 		APIKey:           "se_test123",
 	})
 	loadedConfig = cfg
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 
 	// Capture stdout
 	old := os.Stdout
@@ -593,6 +606,7 @@ func TestRunContextUse_NotFound(t *testing.T) {
 		APIKey: "se_test123",
 	})
 	loadedConfig = cfg
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 
 	err := runContextUse("nonexistent")
 
@@ -628,6 +642,7 @@ func TestRunContextUse_NilContext(t *testing.T) {
 	// Simulate nil context value
 	cfg.Contexts["nilctx"] = nil
 	loadedConfig = cfg
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 
 	err := runContextUse("nilctx")
 
@@ -660,6 +675,7 @@ func TestRunContextUse_NoOrgName(t *testing.T) {
 		// No OrganizationName
 	})
 	loadedConfig = cfg
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 
 	// Capture stdout
 	old := os.Stdout
@@ -743,6 +759,7 @@ func TestRunContextDelete_Success(t *testing.T) {
 		APIKey:           "se_dev45600000000000000000000000000000000000000000000000000000",
 	})
 	loadedConfig = cfg
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 
 	// Capture stdout
 	old := os.Stdout
@@ -807,6 +824,7 @@ func TestRunContextDelete_DeletesCurrentContext(t *testing.T) {
 		APIKey:           "se_dev45600000000000000000000000000000000000000000000000000000",
 	})
 	loadedConfig = cfg
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 
 	// Capture stdout
 	old := os.Stdout
@@ -863,6 +881,7 @@ func TestRunContextDelete_DeletesOnlyContext(t *testing.T) {
 		APIKey:           "se_only12300000000000000000000000000000000000000000000000000000",
 	})
 	loadedConfig = cfg
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 
 	// Capture stdout
 	old := os.Stdout
@@ -905,6 +924,7 @@ func TestRunContextDelete_NotFound(t *testing.T) {
 		APIKey: "se_test123",
 	})
 	loadedConfig = cfg
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 
 	err := runContextDelete("nonexistent")
 
@@ -940,6 +960,7 @@ func TestRunContextDelete_NilContext(t *testing.T) {
 	// Simulate nil context value
 	cfg.Contexts["nilctx"] = nil
 	loadedConfig = cfg
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 
 	err := runContextDelete("nilctx")
 

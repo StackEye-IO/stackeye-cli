@@ -28,6 +28,7 @@ func resetGlobalState() {
 
 func TestLoadConfig_DefaultPath(t *testing.T) {
 	resetGlobalState()
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 
 	// Load config from default path
 	err := loadConfig()
@@ -65,6 +66,7 @@ preferences:
 	}
 
 	resetGlobalState()
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 	configFile = tempFile
 
 	// Load config
@@ -88,6 +90,7 @@ preferences:
 
 func TestLoadConfig_FlagOverrides(t *testing.T) {
 	resetGlobalState()
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 	debugFlag = true
 	outputFormat = "yaml"
 	noColor = true
@@ -117,6 +120,7 @@ func TestLoadConfig_FlagOverrides(t *testing.T) {
 
 func TestLoadConfig_InvalidOutputFormat(t *testing.T) {
 	resetGlobalState()
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 	outputFormat = "invalid"
 
 	// Load config should fail
@@ -142,6 +146,7 @@ contexts:
 	}
 
 	resetGlobalState()
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 	configFile = tempFile
 	contextOverride = "production"
 
@@ -162,6 +167,7 @@ contexts:
 
 func TestLoadConfig_ContextOverride_Invalid(t *testing.T) {
 	resetGlobalState()
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 	contextOverride = "nonexistent"
 
 	// Load config should fail with invalid context
@@ -173,6 +179,7 @@ func TestLoadConfig_ContextOverride_Invalid(t *testing.T) {
 
 func TestGetNoInput(t *testing.T) {
 	resetGlobalState()
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 
 	// Default should be false
 	if GetNoInput() {
@@ -188,6 +195,7 @@ func TestGetNoInput(t *testing.T) {
 
 func TestGetDryRun(t *testing.T) {
 	resetGlobalState()
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 
 	// Default should be false
 	if GetDryRun() {
@@ -203,6 +211,7 @@ func TestGetDryRun(t *testing.T) {
 
 func TestGetConfigOrFail_NilConfig(t *testing.T) {
 	resetGlobalState()
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 
 	// GetConfigOrFail would call os.Exit, so we just test GetConfig
 	cfg := GetConfig()
@@ -223,6 +232,7 @@ func TestRootCmd(t *testing.T) {
 
 func TestLoadConfig_VerboseFlag(t *testing.T) {
 	resetGlobalState()
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 	verboseFlag = true
 
 	err := loadConfig()
@@ -242,6 +252,7 @@ func TestLoadConfig_VerboseFlag(t *testing.T) {
 
 func TestLoadConfig_VerboseAndDebug(t *testing.T) {
 	resetGlobalState()
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 	verboseFlag = true
 	debugFlag = true
 
@@ -258,6 +269,7 @@ func TestLoadConfig_VerboseAndDebug(t *testing.T) {
 
 func TestLoadConfig_VerboseWithExplicitV(t *testing.T) {
 	resetGlobalState()
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 	verboseFlag = true
 	verbosity = 3
 
@@ -274,6 +286,7 @@ func TestLoadConfig_VerboseWithExplicitV(t *testing.T) {
 
 func TestLoadConfig_DebugWithExplicitV(t *testing.T) {
 	resetGlobalState()
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 	debugFlag = true
 	verbosity = 3
 

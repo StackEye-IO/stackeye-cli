@@ -3,6 +3,8 @@ package cmd
 
 import (
 	"bytes"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,6 +48,7 @@ func TestNewSetupCmd(t *testing.T) {
 
 func TestRunSetupNonInteractive_NoConfig(t *testing.T) {
 	resetGlobalState()
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 	noInput = true
 
 	// Create temp directory with no config
@@ -85,6 +88,7 @@ func TestRunSetupNonInteractive_NoConfig(t *testing.T) {
 
 func TestRunSetupNonInteractive_ValidContext(t *testing.T) {
 	resetGlobalState()
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 	noInput = true
 
 	// Create temp config file with valid context
@@ -136,6 +140,7 @@ preferences:
 
 func TestSkipIfAuthenticated_NotAuthenticated(t *testing.T) {
 	resetGlobalState()
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 
 	// Use a non-existent config file to ensure clean state
 	tempDir := t.TempDir()
@@ -161,6 +166,7 @@ func TestSkipIfAuthenticated_NotAuthenticated(t *testing.T) {
 
 func TestSkipIfAuthenticated_Authenticated(t *testing.T) {
 	resetGlobalState()
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 
 	// Create temp config file with matching context
 	tempDir := t.TempDir()
@@ -208,6 +214,7 @@ preferences:
 
 func TestSkipIfSingleOrg_NotAuthenticated(t *testing.T) {
 	resetGlobalState()
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 
 	wiz := interactive.NewWizard(&interactive.WizardOptions{
 		Title: "Test Wizard",
@@ -225,21 +232,27 @@ func TestSkipIfSingleOrg_NotAuthenticated(t *testing.T) {
 
 func TestSkipIfSingleOrg_AuthenticatedNoAPIKey(t *testing.T) {
 	resetGlobalState()
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 
 	wiz := interactive.NewWizard(&interactive.WizardOptions{
 		Title: "Test Wizard",
 	})
+	// stackeye-6955: this used to call the production API (no apiURL set).
+	// A local server rejects the empty key the way the real API would.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"status":"error","error":"unauthorized"}`))
+	}))
+	defer srv.Close()
+
 	wiz.SetData("authenticated", true)
 	wiz.SetData("apiKey", "") // Empty API key
+	wiz.SetData("apiURL", srv.URL)
 
-	// Should not skip when API key is empty
-	result := skipIfSingleOrg(wiz)
-
-	// Returns false because it can't make API call without key
-	if result {
-		// If it skipped, it means the SDK call succeeded somehow
-		// which is unexpected with empty credentials
-		t.Log("skipIfSingleOrg returned true with empty API key - SDK may have cache")
+	// Should not skip when the org list cannot be fetched
+	if skipIfSingleOrg(wiz) {
+		t.Error("skipIfSingleOrg returned true with an empty API key")
 	}
 }
 
@@ -480,6 +493,7 @@ func TestNewSetupCmd_APIKeyFlags(t *testing.T) {
 
 func TestRunNonInteractiveAuth_InvalidAPIKeyFormat(t *testing.T) {
 	resetGlobalState()
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 	noInput = true
 
 	// Create temp directory for config
@@ -503,6 +517,7 @@ func TestRunNonInteractiveAuth_InvalidAPIKeyFormat(t *testing.T) {
 
 func TestCreateNonInteractiveProbe_MissingProbeName(t *testing.T) {
 	resetGlobalState()
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 
 	// Valid API key format
 	apiKey := "se_a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
@@ -525,6 +540,7 @@ func TestCreateNonInteractiveProbe_MissingProbeName(t *testing.T) {
 
 func TestCreateNonInteractiveProbe_MissingProbeURL(t *testing.T) {
 	resetGlobalState()
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 
 	// Valid API key format
 	apiKey := "se_a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
@@ -547,6 +563,7 @@ func TestCreateNonInteractiveProbe_MissingProbeURL(t *testing.T) {
 
 func TestCreateNonInteractiveProbe_InvalidProbeURL(t *testing.T) {
 	resetGlobalState()
+	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
 
 	// Valid API key format
 	apiKey := "se_a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"

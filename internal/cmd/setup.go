@@ -214,7 +214,7 @@ func runNonInteractiveAuth(ctx context.Context, flags *setupFlags, apiKey string
 	contextName := generateContextName(orgName, flags.apiURL)
 
 	// Load or create config
-	cfg, err := config.Load()
+	cfg, err := loadSetupConfig()
 	if err != nil {
 		// Create new config if none exists
 		cfg = config.NewConfig()
@@ -243,7 +243,7 @@ func runNonInteractiveAuth(ctx context.Context, flags *setupFlags, apiKey string
 			existingCtx.OrganizationID = orgID
 			existingCtx.OrganizationName = orgName
 			cfg.CurrentContext = contextName
-			if err := cfg.Save(); err != nil {
+			if err := saveSetupConfig(cfg); err != nil {
 				return fmt.Errorf("failed to save config: %w", err)
 			}
 			fmt.Println()
@@ -265,7 +265,7 @@ func runNonInteractiveAuth(ctx context.Context, flags *setupFlags, apiKey string
 	cfg.SetContext(contextName, newCtx)
 	cfg.CurrentContext = contextName
 
-	if err := cfg.Save(); err != nil {
+	if err := saveSetupConfig(cfg); err != nil {
 		return fmt.Errorf("failed to save config: %w", err)
 	}
 
@@ -348,11 +348,30 @@ func createNonInteractiveProbe(ctx context.Context, flags *setupFlags, apiKey st
 	return nil
 }
 
+// loadSetupConfig reads the config file that setup works on: the --config
+// path when it was given, otherwise the default location. It matches
+// root.go's loadConfig, so `setup --config X` never reads (and never sends the
+// API key from) the default ~/.config/stackeye/config.yaml (stackeye-6955).
+func loadSetupConfig() (*config.Config, error) {
+	if configFile != "" {
+		return config.LoadFrom(configFile)
+	}
+	return config.Load()
+}
+
+// saveSetupConfig writes cfg back to the file loadSetupConfig read.
+func saveSetupConfig(cfg *config.Config) error {
+	if configFile != "" {
+		return cfg.SaveTo(configFile)
+	}
+	return cfg.Save()
+}
+
 // runNonInteractiveStatus checks and reports the current configuration status.
 // This is the original behavior when no API key is provided.
 func runNonInteractiveStatus(ctx context.Context, flags *setupFlags) error {
 	// Check if already authenticated
-	cfg, err := config.Load()
+	cfg, err := loadSetupConfig()
 	if err != nil {
 		fmt.Println("Status: Not configured")
 		fmt.Println()
@@ -474,7 +493,7 @@ func stepAuthentication(ctx context.Context, wiz *interactive.Wizard) error {
 	contextName := generateContextName(orgName, apiURL)
 
 	// Load or create config
-	cfg, err := config.Load()
+	cfg, err := loadSetupConfig()
 	if err != nil {
 		return fmt.Errorf("failed to load config: %w", err)
 	}
@@ -502,7 +521,7 @@ func stepAuthentication(ctx context.Context, wiz *interactive.Wizard) error {
 	cfg.SetContext(contextName, newCtx)
 	cfg.CurrentContext = contextName
 
-	if err := cfg.Save(); err != nil {
+	if err := saveSetupConfig(cfg); err != nil {
 		return fmt.Errorf("failed to save config: %w", err)
 	}
 
@@ -526,7 +545,7 @@ func skipIfAuthenticated(wiz *interactive.Wizard) bool {
 		apiURL = auth.DefaultAPIURL
 	}
 
-	cfg, err := config.Load()
+	cfg, err := loadSetupConfig()
 	if err != nil {
 		return false // Not authenticated, don't skip
 	}
@@ -614,7 +633,7 @@ func stepOrganization(ctx context.Context, wiz *interactive.Wizard) error {
 
 	// Update config if different from current
 	if !selectedOrg.IsCurrent {
-		cfg, err := config.Load()
+		cfg, err := loadSetupConfig()
 		if err != nil {
 			return fmt.Errorf("failed to load config: %w", err)
 		}
@@ -623,7 +642,7 @@ func stepOrganization(ctx context.Context, wiz *interactive.Wizard) error {
 		if err == nil {
 			currentCtx.OrganizationID = selectedOrg.ID
 			currentCtx.OrganizationName = selectedOrg.Name
-			if err := cfg.Save(); err != nil {
+			if err := saveSetupConfig(cfg); err != nil {
 				return fmt.Errorf("failed to save config: %w", err)
 			}
 		}
