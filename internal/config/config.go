@@ -214,7 +214,8 @@ func ResolvedContextName(cfg *Config) string {
 // names a context the config file does not have.
 func ContextNotFoundError(name, source string) error {
 	if source == EnvContext {
-		return fmt.Errorf("context %q (from %s) not found in configuration", name, EnvContext)
+		return fmt.Errorf("context %q (from %s) not found in configuration; unset %s to use the config's current context",
+			name, EnvContext, EnvContext)
 	}
 	return fmt.Errorf("context %q not found in configuration", name)
 }
@@ -324,14 +325,24 @@ func (m *Manager) Save() error {
 	m.mu.RLock()
 	cfg := m.config
 	path := m.path
+	ctxName := m.contextName
 	m.mu.RUnlock()
 
 	if cfg == nil {
 		return errors.New("no configuration loaded")
 	}
+	if ctxName != "" {
+		return ErrSaveWithContextOverride
+	}
 
 	return cfg.SaveTo(path)
 }
+
+// ErrSaveWithContextOverride is returned by Save when the config was loaded
+// with a --context or STACKEYE_CONTEXT override: saving it would write the
+// override to disk as current_context (stackeye-6984).
+var ErrSaveWithContextOverride = errors.New(
+	"config: refusing to save a config loaded with a context override; use LoadFile and SaveFile")
 
 // loadConfig loads configuration from path and applies the context override.
 func loadConfig(path string) (*Config, error) {

@@ -154,6 +154,14 @@ func init() {
 // loadConfig loads the configuration file and applies flag overrides.
 // Called by PersistentPreRunE before any subcommand executes.
 func loadConfig() error {
+	return loadConfigWithContext(true)
+}
+
+// loadConfigWithContext is loadConfig. With applyContext false it does not
+// apply or validate the context override: for a command that resolves its
+// own target context and may create it (config set-key, whose local
+// --context shadows root's flag).
+func loadConfigWithContext(applyContext bool) error {
 	// Load config from --config, STACKEYE_CONFIG, or the default location.
 	configPath := cliconfig.ConfigPath()
 	cfg, err := cliconfig.LoadFile()
@@ -237,8 +245,10 @@ func loadConfig() error {
 	// Select the context for this run: --context, then STACKEYE_CONTEXT, then
 	// the file's current_context. The override must name an existing context.
 	// cfg is kept for the run only and never saved (stackeye-6984).
-	if err := cliconfig.ApplyContextOverride(cfg); err != nil {
-		return err
+	if applyContext {
+		if err := cliconfig.ApplyContextOverride(cfg); err != nil {
+			return err
+		}
 	}
 
 	loadedConfig = cfg

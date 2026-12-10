@@ -103,7 +103,7 @@ func TestContextResolution_UnknownOverrideFails(t *testing.T) {
 		wantMsg string
 	}{
 		{"flag", overrideCase{flag: "missing"}, `context "missing" not found in configuration`},
-		{"env", overrideCase{env: "missing"}, `context "missing" (from STACKEYE_CONTEXT) not found in configuration`},
+		{"env", overrideCase{env: "missing"}, `context "missing" (from STACKEYE_CONTEXT) not found in configuration; unset STACKEYE_CONTEXT to use the config's current context`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := writeEditConfig(t, "http://127.0.0.1:1")
@@ -242,6 +242,65 @@ func TestConfigSetKey_HonoursEnvContext(t *testing.T) {
 				t.Fatalf("context %q changed: got %+v (%v), want %+v", keep, got, err, keptBefore)
 			}
 			assertFileCurrentContext(t, path, "target")
+		})
+	}
+}
+
+// set-key's local --context shadows root's, so root saw only
+// STACKEYE_CONTEXT and rejected the run when it named an unknown context,
+// even though set-key's own --context named a valid one, and set-key could
+// never create the context STACKEYE_CONTEXT names (review of stackeye-6984).
+func TestConfigSetKey_LocalContextFlagAndNewEnvContext(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		env  string
+		args []string
+		want string
+	}{
+		{"local flag beats stale env", "stale", []string{"config", "set-key", "--context", "other", newAPIKey}, "other"},
+		{"env names a new context", "fresh", []string{"config", "set-key", newAPIKey}, "fresh"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := writeEditConfig(t, "http://127.0.0.1:1")
+			targetBefore, err := loadTarget(t, path).GetContext("target")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if err := runWithOverride(t, overrideCase{env: tc.env}, path, tc.args...); err != nil {
+				t.Fatalf("config set-key: %v", err)
+			}
+
+			cfg := loadTarget(t, path)
+			if ctx, err := cfg.GetContext(tc.want); err != nil || ctx.APIKey != newAPIKey {
+				t.Fatalf("context %q = %+v, %v; want the new key", tc.want, ctx, err)
+			}
+			if got, err := cfg.GetContext("target"); err != nil || !reflect.DeepEqual(got, targetBefore) {
+				t.Fatalf("target context changed: got %+v (%v), want %+v", got, err, targetBefore)
+			}
+			assertFileCurrentContext(t, path, "target")
+		})
+	}
+}
+
+// An unknown override fails `setup --no-input` status, as it fails root and
+// logout, instead of reporting "Not authenticated" (review of stackeye-6984).
+func TestSetupStatus_UnknownContextOverrideFails(t *testing.T) {
+	for _, tc := range []overrideCase{
+		{name: "flag", flag: "missing"},
+		{name: "env", env: "missing"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, hits, _ := countingServer(t)
+			path := writeEditConfig(t, srv.URL)
+
+			err := runWithOverride(t, tc, path, "setup", "--no-input")
+			if err == nil || !strings.Contains(err.Error(), `context "missing"`) {
+				t.Fatalf("setup --no-input error = %v, want context \"missing\" not found", err)
+			}
+			if got := hits.Load(); got != 0 {
+				t.Fatalf("verify calls = %d, want 0", got)
+			}
 		})
 	}
 }

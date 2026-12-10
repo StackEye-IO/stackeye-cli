@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -103,12 +104,33 @@ func TestManagerLoad_ReloadsWhenOverrideChanges(t *testing.T) {
 	}
 }
 
+// Save refuses a config loaded with an override: it would write the override
+// to disk as current_context.
+func TestManagerSave_RefusesContextOverride(t *testing.T) {
+	path := writeTwoContexts(t)
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(EnvContext, "b")
+
+	if _, err := Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if err := Save(); !errors.Is(err, ErrSaveWithContextOverride) {
+		t.Fatalf("Save error = %v, want ErrSaveWithContextOverride", err)
+	}
+	if after, _ := os.ReadFile(path); string(after) != string(before) {
+		t.Fatalf("config file changed:\n%s", after)
+	}
+}
+
 func TestApplyContextOverride_UnknownContext(t *testing.T) {
 	for _, tc := range []struct {
 		name, flag, env, want string
 	}{
 		{"flag", "missing", "", `context "missing" not found in configuration`},
-		{"env", "", "missing", `context "missing" (from STACKEYE_CONTEXT) not found in configuration`},
+		{"env", "", "missing", `context "missing" (from STACKEYE_CONTEXT) not found in configuration; unset STACKEYE_CONTEXT to use the config's current context`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv(EnvContext, tc.env)

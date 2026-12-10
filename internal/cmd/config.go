@@ -152,8 +152,9 @@ The API key can be provided as an argument or entered interactively
 API keys have the format: se_<64 hex characters>
 
 Use --verify to validate the API key by making a test API call before
-saving. Use --context to set the key for a specific context instead of
-the current one.
+saving. The key is set on the context --context names, else the one
+STACKEYE_CONTEXT names, else the current context. A context that does not
+exist yet is created; the config's current context is not changed.
 
 Examples:
   # Set API key interactively (recommended)
@@ -168,6 +169,14 @@ Examples:
   # Set API key directly (less secure - visible in history)
   stackeye config set-key se_abc123...`,
 		Args: cobra.MaximumNArgs(1),
+		// set-key's local --context shadows root's, and set-key resolves
+		// (and may create) its target context itself: its own --context,
+		// then STACKEYE_CONTEXT, then the current context. So root must
+		// not reject the run over STACKEYE_CONTEXT naming a context that
+		// does not exist yet (stackeye-6984).
+		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+			return loadConfigWithContext(false)
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runConfigSetKey(flags, args)
 		},
