@@ -384,8 +384,10 @@ func runNonInteractiveStatus(ctx context.Context, flags *setupFlags) error {
 		return nil
 	}
 
-	// Check for valid context
-	currentCtx, err := cfg.GetCurrentContext()
+	// Check for valid context: --context, then STACKEYE_CONTEXT, then the
+	// file's current_context, as for every command (stackeye-6984).
+	contextName := cliconfig.ResolvedContextName(cfg)
+	currentCtx, err := cfg.GetContext(contextName)
 	if err != nil || currentCtx.APIKey == "" {
 		fmt.Println("Status: Not authenticated")
 		fmt.Println()
@@ -419,7 +421,7 @@ func runNonInteractiveStatus(ctx context.Context, flags *setupFlags) error {
 	// Configuration is valid
 	fmt.Println("Status: Configured and ready")
 	fmt.Println()
-	fmt.Printf("Context:      %s\n", cfg.CurrentContext)
+	fmt.Printf("Context:      %s\n", contextName)
 	fmt.Printf("Organization: %s\n", currentCtx.OrganizationName)
 	fmt.Printf("API URL:      %s\n", currentCtx.APIURL)
 	fmt.Println()

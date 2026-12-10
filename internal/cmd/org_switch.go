@@ -59,11 +59,10 @@ Examples:
 
 // runOrgSwitch executes the org switch command logic.
 func runOrgSwitch(ctx context.Context, identifier string) error {
-	// Resolve the context once. Root resolved it (--context, else the file's
-	// current_context) and api.GetClient authenticates with it, so the switch
-	// is saved to the same context whose key listed the organizations. The
-	// SDK manager would instead pick the STACKEYE_CONTEXT context, which root
-	// ignores (stackeye-6975).
+	// Resolve the context once. Root resolved it (--context, then
+	// STACKEYE_CONTEXT, then the file's current_context) and api.GetClient
+	// authenticates with it, so the switch is saved to the same context whose
+	// key listed the organizations (stackeye-6975, stackeye-6984).
 	resolved := GetConfig()
 	if resolved == nil {
 		return fmt.Errorf("failed to initialize API client: %w", api.ErrConfigNotLoaded)

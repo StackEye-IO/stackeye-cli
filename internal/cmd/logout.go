@@ -23,7 +23,8 @@ func NewLogoutCmd() *cobra.Command {
 		Short: "Log out from your StackEye account",
 		Long: `Log out from your StackEye account by clearing stored credentials.
 
-By default, this clears the API key from the current context only.
+By default, this clears the API key from the current context only: the one
+--context names, else STACKEYE_CONTEXT, else the config's current context.
 Use --all to clear API keys from all configured contexts.
 
 The context configuration (API URL, organization name) is preserved,
@@ -32,6 +33,9 @@ allowing you to quickly log back in with 'stackeye login'.
 Examples:
   # Log out from the current context
   stackeye logout
+
+  # Log out from a specific context
+  stackeye logout --context acme-staging
 
   # Log out from all contexts
   stackeye logout --all`,
@@ -71,29 +75,41 @@ func runLogout(flags *logoutFlags) error {
 	return logoutCurrent(cfg)
 }
 
-// logoutCurrent clears the API key from the current context.
+// logoutCurrent clears the API key from the context this run uses:
+// --context, then STACKEYE_CONTEXT, then the file's current_context, as for
+// every other command. cfg is the file as it is on disk and is saved back, so
+// the override selects the context without becoming current_context.
 func logoutCurrent(cfg *config.Config) error {
+	contextName, source := cliconfig.ContextOverride()
+	if contextName == "" {
+		contextName = cfg.CurrentContext
+	}
+
 	// Check if there's a current context set
-	if cfg.CurrentContext == "" {
+	if contextName == "" {
 		fmt.Println("No current context set. Use 'stackeye logout --all' to clear all contexts.")
 		return nil
 	}
 
-	// Get the current context
-	ctx, err := cfg.GetCurrentContext()
+	// Get the selected context
+	ctx, err := cfg.GetContext(contextName)
 	if err != nil {
-		fmt.Printf("Context '%s' not found. Use 'stackeye logout --all' to clear all contexts.\n", cfg.CurrentContext)
+		if source != "" {
+			// An explicit override that names no context is an error, as
+			// it is for every command that loads the config through root.
+			return cliconfig.ContextNotFoundError(contextName, source)
+		}
+		fmt.Printf("Context '%s' not found. Use 'stackeye logout --all' to clear all contexts.\n", contextName)
 		return nil
 	}
 
 	// Check if already logged out
 	if ctx.APIKey == "" {
-		fmt.Printf("Already logged out from context '%s'.\n", cfg.CurrentContext)
+		fmt.Printf("Already logged out from context '%s'.\n", contextName)
 		return nil
 	}
 
 	// Clear the API key
-	contextName := cfg.CurrentContext
 	orgName := ctx.OrganizationName
 	ctx.APIKey = ""
 

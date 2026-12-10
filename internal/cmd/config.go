@@ -174,7 +174,7 @@ Examples:
 	}
 
 	cmd.Flags().BoolVar(&flags.verify, "verify", false, "verify API key by calling the API before saving")
-	cmd.Flags().StringVar(&flags.contextName, "context", "", "context to set the key for (default: current context)")
+	cmd.Flags().StringVar(&flags.contextName, "context", "", "context to set the key for (default: STACKEYE_CONTEXT, else the current context)")
 
 	return cmd
 }
@@ -198,10 +198,12 @@ func runConfigSetKey(flags *configSetKeyFlags, args []string) error {
 		return fmt.Errorf("failed to load config: %w", err)
 	}
 
-	// Determine target context
+	// Determine target context: --context, then STACKEYE_CONTEXT, then the
+	// file's current_context, as for every command (stackeye-6984). The
+	// override only picks the context; it is not saved as current_context.
 	contextName := flags.contextName
 	if contextName == "" {
-		contextName = cfg.CurrentContext
+		contextName = cliconfig.ResolvedContextName(cfg)
 	}
 
 	// If no context exists, create default
