@@ -4,7 +4,6 @@ package cmd
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"time"
 
 	"github.com/StackEye-IO/stackeye-cli/internal/api"
@@ -66,7 +65,7 @@ Examples:
 // runStatusPageDelete executes the status-page delete command logic.
 func runStatusPageDelete(ctx context.Context, idArg string, flags *statusPageDeleteFlags) error {
 	// Parse and validate status page ID
-	id, err := strconv.ParseUint(idArg, 10, 64)
+	id, err := parseStatusPageID(idArg)
 	if err != nil {
 		return fmt.Errorf("invalid status page ID %q: must be a positive integer", idArg)
 	}
@@ -87,7 +86,7 @@ func runStatusPageDelete(ctx context.Context, idArg string, flags *statusPageDel
 
 	// Fetch status page to check if it exists and get details for display
 	getCtx, cancelGet := context.WithTimeout(ctx, statusPageDeleteTimeout)
-	statusPage, err := client.GetStatusPage(getCtx, apiClient, uint(id))
+	statusPage, err := client.GetStatusPage(getCtx, apiClient, id)
 	cancelGet()
 	if err != nil {
 		return fmt.Errorf("failed to get status page: %w", err)
@@ -112,7 +111,7 @@ func runStatusPageDelete(ctx context.Context, idArg string, flags *statusPageDel
 
 	// Delete the status page
 	deleteCtx, cancelDelete := context.WithTimeout(ctx, statusPageDeleteTimeout)
-	err = client.DeleteStatusPage(deleteCtx, apiClient, uint(id))
+	err = client.DeleteStatusPage(deleteCtx, apiClient, id)
 	cancelDelete()
 
 	if err != nil {

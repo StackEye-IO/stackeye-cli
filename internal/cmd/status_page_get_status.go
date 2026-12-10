@@ -4,7 +4,6 @@ package cmd
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"time"
 
 	"github.com/StackEye-IO/stackeye-cli/internal/api"
@@ -69,7 +68,7 @@ Examples:
 // runStatusPageGetStatus executes the status-page get-status command logic.
 func runStatusPageGetStatus(ctx context.Context, idArg string) error {
 	// Parse and validate status page ID (uint)
-	id, err := strconv.ParseUint(idArg, 10, 64)
+	id, err := parseStatusPageID(idArg)
 	if err != nil {
 		return fmt.Errorf("invalid status page ID %q: must be a positive integer", idArg)
 	}
@@ -87,7 +86,7 @@ func runStatusPageGetStatus(ctx context.Context, idArg string) error {
 	reqCtx, cancel := context.WithTimeout(ctx, statusPageGetStatusTimeout)
 	defer cancel()
 
-	status, err := client.GetAggregatedStatus(reqCtx, apiClient, uint(id))
+	status, err := client.GetAggregatedStatus(reqCtx, apiClient, id)
 	if err != nil {
 		return fmt.Errorf("failed to get status page status: %w", err)
 	}
