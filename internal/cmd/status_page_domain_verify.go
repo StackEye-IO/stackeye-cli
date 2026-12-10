@@ -4,7 +4,6 @@ package cmd
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"time"
 
 	"github.com/StackEye-IO/stackeye-cli/internal/api"
@@ -57,7 +56,7 @@ Examples:
 // runStatusPageDomainVerify executes the status-page domain-verify command logic.
 func runStatusPageDomainVerify(ctx context.Context, idArg string) error {
 	// Parse and validate status page ID (uint)
-	id, err := strconv.ParseUint(idArg, 10, 64)
+	id, err := parseStatusPageID(idArg)
 	if err != nil {
 		return fmt.Errorf("invalid status page ID %q: must be a positive integer", idArg)
 	}
@@ -75,7 +74,7 @@ func runStatusPageDomainVerify(ctx context.Context, idArg string) error {
 	reqCtx, cancel := context.WithTimeout(ctx, statusPageDomainVerifyTimeout)
 	defer cancel()
 
-	verification, err := client.GetDomainVerification(reqCtx, apiClient, uint(id))
+	verification, err := client.GetDomainVerification(reqCtx, apiClient, id)
 	if err != nil {
 		return fmt.Errorf("failed to get domain verification record: %w", err)
 	}

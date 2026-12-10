@@ -29,6 +29,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"sort"
 	"sync"
 	"time"
 
@@ -270,9 +271,12 @@ type callbackResult struct {
 // makeCallbackHandler creates an HTTP handler for the OAuth-like callback.
 func makeCallbackHandler(resultCh chan<- callbackResult) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		debugf("Callback received: %s %s", r.Method, r.URL.String())
+		// Never log r.URL.String(), the query values or header values: the
+		// query carries the full API key, and headers can carry cookies.
+		// Log only the path and the parameter/header names (stackeye-6568).
+		debugf("Callback received: %s %s (query params: %v)", r.Method, r.URL.Path, sortedKeys(r.URL.Query()))
 		debugf("Callback RemoteAddr: %s", r.RemoteAddr)
-		debugf("Callback Headers: %v", r.Header)
+		debugf("Callback header names: %v", sortedKeys(r.Header))
 
 		// Security: only accept requests from localhost
 		remoteIP := extractIP(r.RemoteAddr)
@@ -287,11 +291,11 @@ func makeCallbackHandler(resultCh chan<- callbackResult) http.HandlerFunc {
 
 		// Extract API key from query parameters
 		apiKey := r.URL.Query().Get("api_key")
-		debugf("Received api_key: %s (length: %d)", maskAPIKey(apiKey), len(apiKey))
+		debugf("Received api_key: present=%t (length: %d)", apiKey != "", len(apiKey))
 
 		if apiKey == "" {
 			debugf("Missing api_key parameter")
-			debugf("All query params: %v", r.URL.Query())
+			debugf("Query param names: %v", sortedKeys(r.URL.Query()))
 			http.Error(w, "Missing api_key parameter", http.StatusBadRequest)
 			resultCh <- callbackResult{err: ErrMissingAPIKey}
 			return
@@ -319,12 +323,15 @@ func makeCallbackHandler(resultCh chan<- callbackResult) http.HandlerFunc {
 	}
 }
 
-// maskAPIKey masks an API key for safe logging, showing only prefix and suffix.
-func maskAPIKey(key string) string {
-	if len(key) <= 8 {
-		return "***"
+// sortedKeys returns the sorted keys of a query or header map, so debug
+// output can show which parameters/headers arrived without their values.
+func sortedKeys(m map[string][]string) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
 	}
-	return key[:4] + "..." + key[len(key)-4:]
+	sort.Strings(keys)
+	return keys
 }
 
 // successHTML is the HTML response shown in the browser after successful login.

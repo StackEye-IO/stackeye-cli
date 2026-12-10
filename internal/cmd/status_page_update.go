@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 
@@ -151,11 +150,10 @@ func statusPageBoolPtrVar(p **bool) *bool {
 // runStatusPageUpdate executes the status-page update command logic.
 func runStatusPageUpdate(cmd *cobra.Command, idArg string, flags *statusPageUpdateFlags) error {
 	// Parse and validate status page ID (uint)
-	id, err := strconv.ParseUint(idArg, 10, 64)
+	statusPageID, err := parseStatusPageID(idArg)
 	if err != nil {
-		return fmt.Errorf("invalid status page ID %q: must be a positive integer", idArg)
+		return err
 	}
-	statusPageID := uint(id)
 
 	// Dry-run check: after validation, before API calls
 	if GetDryRun() {

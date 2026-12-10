@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/StackEye-IO/stackeye-cli/internal/api"
-	"github.com/StackEye-IO/stackeye-cli/internal/config"
 	"github.com/StackEye-IO/stackeye-cli/internal/output"
 	"github.com/StackEye-IO/stackeye-go-sdk/client"
 	sdkoutput "github.com/StackEye-IO/stackeye-go-sdk/output"
@@ -101,9 +100,12 @@ func runProbeDepsTreeCmd(ctx context.Context, orgIDArg, probeIDArg string, useAS
 
 	// If no org ID provided, get it from the CLI config context
 	if parsedOrgID == uuid.Nil {
-		cfg, cfgErr := config.Load()
-		if cfgErr != nil {
-			return fmt.Errorf("failed to load config: %w", cfgErr)
+		// Use the config root resolved (--context, then STACKEYE_CONTEXT,
+		// then the file's current_context): the same context whose key
+		// api.GetClient authenticated with (stackeye-6984).
+		cfg := GetConfig()
+		if cfg == nil {
+			return fmt.Errorf("failed to load config: %w", api.ErrConfigNotLoaded)
 		}
 		currentCtx, ctxErr := cfg.GetCurrentContext()
 		if ctxErr != nil {

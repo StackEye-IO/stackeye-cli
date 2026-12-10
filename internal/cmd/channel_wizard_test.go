@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/StackEye-IO/stackeye-go-sdk/client"
 	"github.com/StackEye-IO/stackeye-go-sdk/interactive"
 )
 
@@ -64,11 +65,8 @@ func TestSupportedChannelTypes(t *testing.T) {
 	expectedTypes := map[string]bool{
 		"email":     false,
 		"slack":     false,
-		"discord":   false,
-		"teams":     false,
 		"webhook":   false,
 		"pagerduty": false,
-		"sms":       false,
 	}
 
 	for _, ct := range supportedChannelTypes {
@@ -83,6 +81,13 @@ func TestSupportedChannelTypes(t *testing.T) {
 		}
 		if ct.description == "" {
 			t.Errorf("channel type %q missing description", ct.value)
+		}
+	}
+
+	// discord, teams and sms are not generally available: they must not be offered.
+	for _, ct := range supportedChannelTypes {
+		if comingSoonChannelTypes[client.ChannelType(ct.value)] {
+			t.Errorf("coming-soon channel type %q must not be offered by the wizard", ct.value)
 		}
 	}
 

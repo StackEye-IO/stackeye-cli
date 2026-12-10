@@ -2,10 +2,13 @@
 package auth
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -468,45 +471,69 @@ func TestSetDebug(t *testing.T) {
 	}
 }
 
-func TestMaskAPIKey(t *testing.T) {
-	tests := []struct {
-		name string
-		key  string
-		want string
-	}{
-		{
-			name: "normal API key",
-			key:  "se_abc123def456ghi789",
-			want: "se_a...i789",
-		},
-		{
-			name: "short key",
-			key:  "short",
-			want: "***",
-		},
-		{
-			name: "exactly 8 chars",
-			key:  "12345678",
-			want: "***",
-		},
-		{
-			name: "9 chars",
-			key:  "123456789",
-			want: "1234...6789",
-		},
-		{
-			name: "empty key",
-			key:  "",
-			want: "***",
-		},
+// TestCallbackHandler_DebugNeverLogsKeyMaterial is the stackeye-6568
+// regression: with --debug on, the callback handler used to log
+// r.URL.String() (the full api_key query value), every header value, and a
+// 4+4-character masked key.
+func TestCallbackHandler_DebugNeverLogsKeyMaterial(t *testing.T) {
+	var buf bytes.Buffer
+	debugLogger = log.New(&buf, "[auth-debug] ", 0)
+	t.Cleanup(func() { debugLogger = nil })
+
+	const apiKey = "se_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2"
+	const cookie = "session=k9j8h7g6f5"
+
+	resultCh := make(chan callbackResult, 1)
+	handler := makeCallbackHandler(resultCh)
+	req := httptest.NewRequest(http.MethodGet, "/callback?api_key="+apiKey+"&org_id=org-1&org_name=Org", nil)
+	req.RemoteAddr = "127.0.0.1:54321"
+	req.Header.Set("Cookie", cookie)
+	handler(httptest.NewRecorder(), req)
+
+	res := <-resultCh
+	if res.err != nil || res.apiKey != apiKey {
+		t.Fatalf("handler result = %+v, want success with the key", res)
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := maskAPIKey(tt.key); got != tt.want {
-				t.Errorf("maskAPIKey(%q) = %q, want %q", tt.key, got, tt.want)
-			}
-		})
+	out := buf.String()
+	secret := strings.TrimPrefix(apiKey, "se_")
+	for i := 0; i+4 <= len(secret); i++ {
+		if sub := secret[i : i+4]; strings.Contains(out, sub) {
+			t.Fatalf("debug log contains key substring %q:\n%s", sub, out)
+		}
+	}
+	if strings.Contains(out, "k9j8h7g6f5") {
+		t.Fatalf("debug log contains a cookie value:\n%s", out)
+	}
+	for _, want := range []string{"/callback", "api_key", "present=true", "length: 67", "Cookie"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("debug log missing %q:\n%s", want, out)
+		}
+	}
+}
+
+// TestCallbackHandler_DebugMissingKeyLogsNamesOnly covers the missing-api_key
+// branch, which used to dump the whole query map.
+func TestCallbackHandler_DebugMissingKeyLogsNamesOnly(t *testing.T) {
+	var buf bytes.Buffer
+	debugLogger = log.New(&buf, "[auth-debug] ", 0)
+	t.Cleanup(func() { debugLogger = nil })
+
+	resultCh := make(chan callbackResult, 1)
+	handler := makeCallbackHandler(resultCh)
+	req := httptest.NewRequest(http.MethodGet, "/callback?token=z8x7c6v5b4&org_id=org-1", nil)
+	req.RemoteAddr = "127.0.0.1:54321"
+	handler(httptest.NewRecorder(), req)
+
+	if res := <-resultCh; res.err == nil {
+		t.Fatal("expected ErrMissingAPIKey")
+	}
+	out := buf.String()
+	if strings.Contains(out, "z8x7c6v5b4") {
+		t.Fatalf("debug log contains a query value:\n%s", out)
+	}
+	if !strings.Contains(out, "[org_id token]") {
+		t.Errorf("debug log should list the sorted param names:\n%s", out)
 	}
 }
 

@@ -59,6 +59,16 @@ Examples:
 
 // runOrgSwitch executes the org switch command logic.
 func runOrgSwitch(ctx context.Context, identifier string) error {
+	// Resolve the context once. Root resolved it (--context, then
+	// STACKEYE_CONTEXT, then the file's current_context) and api.GetClient
+	// authenticates with it, so the switch is saved to the same context whose
+	// key listed the organizations (stackeye-6975, stackeye-6984).
+	resolved := GetConfig()
+	if resolved == nil {
+		return fmt.Errorf("failed to initialize API client: %w", api.ErrConfigNotLoaded)
+	}
+	contextName := resolved.CurrentContext
+
 	// Get authenticated API client
 	apiClient, err := api.GetClient()
 	if err != nil {
@@ -75,16 +85,17 @@ func runOrgSwitch(ctx context.Context, identifier string) error {
 		return err
 	}
 
-	// Load the current config
-	cfg, err := config.Load()
+	// Edit the file as it is on disk, not the flag-merged config root holds,
+	// so one-run overrides (--output, --debug, ...) are never persisted.
+	cfg, err := config.LoadFile()
 	if err != nil {
 		return fmt.Errorf("failed to load config: %w", err)
 	}
 
-	// Get the current context
-	currentCtx, err := cfg.GetCurrentContext()
+	// Get the resolved context
+	currentCtx, err := cfg.GetContext(contextName)
 	if err != nil {
-		return fmt.Errorf("failed to get current context: %w", err)
+		return fmt.Errorf("failed to get context %q: %w", contextName, err)
 	}
 
 	// Check if already switched to this org
@@ -102,8 +113,9 @@ func runOrgSwitch(ctx context.Context, identifier string) error {
 	currentCtx.OrganizationID = org.ID
 	currentCtx.OrganizationName = org.Name
 
-	// Save the updated config
-	if err := cfg.Save(); err != nil {
+	// Save to the file LoadFile read (--config, STACKEYE_CONFIG, or the
+	// default), never the SDK's default path (stackeye-6972).
+	if err := config.SaveFile(cfg); err != nil {
 		return fmt.Errorf("failed to save config: %w", err)
 	}
 

@@ -4,7 +4,6 @@ package cmd
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -67,7 +66,7 @@ Examples:
 // runStatusPageReorderProbes executes the status-page reorder-probes command logic.
 func runStatusPageReorderProbes(ctx context.Context, idArg string, flags *statusPageReorderProbesFlags) error {
 	// Parse and validate status page ID
-	id, err := strconv.ParseUint(idArg, 10, 64)
+	id, err := parseStatusPageID(idArg)
 	if err != nil || id == 0 {
 		return fmt.Errorf("invalid status page ID %q: must be a positive integer", idArg)
 	}
@@ -129,7 +128,7 @@ func runStatusPageReorderProbes(ctx context.Context, idArg string, flags *status
 
 	// Reorder the probes
 	reorderCtx, cancel := context.WithTimeout(ctx, statusPageReorderProbesTimeout)
-	err = client.ReorderProbes(reorderCtx, apiClient, uint(id), req)
+	err = client.ReorderProbes(reorderCtx, apiClient, id, req)
 	cancel()
 
 	if err != nil {

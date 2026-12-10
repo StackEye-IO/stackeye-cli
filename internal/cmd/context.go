@@ -4,7 +4,9 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"os"
 
+	cliconfig "github.com/StackEye-IO/stackeye-cli/internal/config"
 	"github.com/StackEye-IO/stackeye-go-sdk/config"
 	"github.com/spf13/cobra"
 )
@@ -141,11 +143,23 @@ func runContextList() error {
 	return nil
 }
 
+// loadContextFile reads the config file for a command that edits and saves
+// it. It must not use GetConfig(): root merges --output, --debug, --timeout,
+// --no-color and --context into that config, and saving it would write those
+// one-run overrides to disk (stackeye-6975).
+func loadContextFile() (*config.Config, error) {
+	cfg, err := cliconfig.LoadFile()
+	if err != nil {
+		return nil, fmt.Errorf("failed to load configuration: %w", err)
+	}
+	return cfg, nil
+}
+
 // runContextUse executes the context use command.
 func runContextUse(name string) error {
-	cfg := GetConfig()
-	if cfg == nil {
-		return fmt.Errorf("configuration not loaded")
+	cfg, err := loadContextFile()
+	if err != nil {
+		return err
 	}
 
 	// Validate the context exists
@@ -160,17 +174,13 @@ func runContextUse(name string) error {
 	// Check if already using this context
 	if cfg.CurrentContext == name {
 		fmt.Printf("Already using context %q\n", name)
+		warnEnvContextShadows(name)
 		return nil
 	}
 
-	// Update current context
-	previousContext := cfg.CurrentContext
+	// Update current context and save the configuration
 	cfg.CurrentContext = name
-
-	// Save the configuration
-	if err := cfg.Save(); err != nil {
-		// Restore previous context on save failure
-		cfg.CurrentContext = previousContext
+	if err := cliconfig.SaveFile(cfg); err != nil {
 		return fmt.Errorf("failed to save configuration: %w", err)
 	}
 
@@ -180,8 +190,21 @@ func runContextUse(name string) error {
 		fmt.Printf(" (%s)", ctx.OrganizationName)
 	}
 	fmt.Println()
+	warnEnvContextShadows(name)
 
 	return nil
+}
+
+// warnEnvContextShadows tells the user, on stderr, that STACKEYE_CONTEXT
+// selects a different context than the current_context just saved, so
+// commands run with it set will not use name (stackeye-6984).
+func warnEnvContextShadows(name string) {
+	env := os.Getenv(cliconfig.EnvContext)
+	if env == "" || env == name {
+		return
+	}
+	fmt.Fprintf(os.Stderr, "Note: %s=%s overrides the current context; unset it to use %q.\n",
+		cliconfig.EnvContext, env, name)
 }
 
 // newContextCurrentCmd creates the current subcommand to display active context.
@@ -274,14 +297,13 @@ Examples:
 
 // runContextDelete executes the context delete command.
 func runContextDelete(name string) error {
-	cfg := GetConfig()
-	if cfg == nil {
-		return fmt.Errorf("configuration not loaded")
+	cfg, err := loadContextFile()
+	if err != nil {
+		return err
 	}
 
 	// Check if the context exists before attempting to delete
-	_, err := cfg.GetContext(name)
-	if err != nil {
+	if _, err := cfg.GetContext(name); err != nil {
 		if errors.Is(err, config.ErrNilContext) {
 			return fmt.Errorf("context %q is invalid", name)
 		}
@@ -297,7 +319,7 @@ func runContextDelete(name string) error {
 	}
 
 	// Save the configuration
-	if err := cfg.Save(); err != nil {
+	if err := cliconfig.SaveFile(cfg); err != nil {
 		return fmt.Errorf("failed to save configuration: %w", err)
 	}
 

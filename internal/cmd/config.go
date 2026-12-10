@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/StackEye-IO/stackeye-cli/internal/api"
+	cliconfig "github.com/StackEye-IO/stackeye-cli/internal/config"
 	cliinteractive "github.com/StackEye-IO/stackeye-cli/internal/interactive"
 	"github.com/StackEye-IO/stackeye-go-sdk/auth"
 	"github.com/StackEye-IO/stackeye-go-sdk/client"
@@ -104,7 +105,7 @@ func runConfigGet() error {
 	}
 
 	// Show config file path
-	fmt.Printf("Config File:        %s\n", config.ConfigPath())
+	fmt.Printf("Config File:        %s\n", cliconfig.ConfigPath())
 
 	return nil
 }
@@ -151,8 +152,9 @@ The API key can be provided as an argument or entered interactively
 API keys have the format: se_<64 hex characters>
 
 Use --verify to validate the API key by making a test API call before
-saving. Use --context to set the key for a specific context instead of
-the current one.
+saving. The key is set on the context --context names, else the one
+STACKEYE_CONTEXT names, else the current context. A context that does not
+exist yet is created; the config's current context is not changed.
 
 Examples:
   # Set API key interactively (recommended)
@@ -167,13 +169,21 @@ Examples:
   # Set API key directly (less secure - visible in history)
   stackeye config set-key se_abc123...`,
 		Args: cobra.MaximumNArgs(1),
+		// set-key's local --context shadows root's, and set-key resolves
+		// (and may create) its target context itself: its own --context,
+		// then STACKEYE_CONTEXT, then the current context. So root must
+		// not reject the run over STACKEYE_CONTEXT naming a context that
+		// does not exist yet (stackeye-6984).
+		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+			return loadConfigWithContext(false)
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runConfigSetKey(flags, args)
 		},
 	}
 
 	cmd.Flags().BoolVar(&flags.verify, "verify", false, "verify API key by calling the API before saving")
-	cmd.Flags().StringVar(&flags.contextName, "context", "", "context to set the key for (default: current context)")
+	cmd.Flags().StringVar(&flags.contextName, "context", "", "context to set the key for (default: STACKEYE_CONTEXT, else the current context)")
 
 	return cmd
 }
@@ -191,16 +201,18 @@ func runConfigSetKey(flags *configSetKeyFlags, args []string) error {
 		return fmt.Errorf("invalid API key format: must start with 'se_' followed by 64 hex characters")
 	}
 
-	// Load config
-	cfg, err := config.Load()
+	// Load config (--config, STACKEYE_CONFIG, or the default path)
+	cfg, err := cliconfig.LoadFile()
 	if err != nil {
 		return fmt.Errorf("failed to load config: %w", err)
 	}
 
-	// Determine target context
+	// Determine target context: --context, then STACKEYE_CONTEXT, then the
+	// file's current_context, as for every command (stackeye-6984). The
+	// override only picks the context; it is not saved as current_context.
 	contextName := flags.contextName
 	if contextName == "" {
-		contextName = cfg.CurrentContext
+		contextName = cliconfig.ResolvedContextName(cfg)
 	}
 
 	// If no context exists, create default
@@ -229,12 +241,12 @@ func runConfigSetKey(flags *configSetKeyFlags, args []string) error {
 	cfg.SetContext(contextName, ctx)
 
 	// Save config
-	if err := cfg.Save(); err != nil {
+	if err := cliconfig.SaveFile(cfg); err != nil {
 		return fmt.Errorf("failed to save config: %w", err)
 	}
 
 	fmt.Printf("API key set for context '%s'\n", contextName)
-	fmt.Printf("Configuration saved to: %s\n", config.ConfigPath())
+	fmt.Printf("Configuration saved to: %s\n", cliconfig.ConfigPath())
 
 	return nil
 }

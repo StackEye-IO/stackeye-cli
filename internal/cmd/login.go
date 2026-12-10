@@ -4,6 +4,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"regexp"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/StackEye-IO/stackeye-cli/internal/api"
 	"github.com/StackEye-IO/stackeye-cli/internal/auth"
+	cliconfig "github.com/StackEye-IO/stackeye-cli/internal/config"
 	"github.com/StackEye-IO/stackeye-go-sdk/client"
 	"github.com/StackEye-IO/stackeye-go-sdk/config"
 	"github.com/spf13/cobra"
@@ -192,6 +194,21 @@ func extractEnvironment(apiURL string) string {
 	return ""
 }
 
+// printLoginDebug writes the --debug diagnostics for completeLogin.
+//
+// It never writes any character of the API key: only its length and whether
+// it carries the expected "se_" prefix. Debug output is routinely pasted into
+// tickets and captured in CI logs, and even a 10-character prefix of an
+// se_<64 hex> key discloses part of a live secret (stackeye-6568, CodeQL
+// go/clear-text-logging).
+func printLoginDebug(w io.Writer, apiURL, apiKey, orgID, orgName string) {
+	fmt.Fprintf(w, "[debug] API URL: %s\n", apiURL)
+	fmt.Fprintf(w, "[debug] API Key length: %d\n", len(apiKey))
+	fmt.Fprintf(w, "[debug] API Key has se_ prefix: %t\n", strings.HasPrefix(apiKey, "se_"))
+	fmt.Fprintf(w, "[debug] Org ID from callback: %s\n", orgID)
+	fmt.Fprintf(w, "[debug] Org Name from callback: %s\n", orgName)
+}
+
 // completeLogin verifies the API key, saves the configuration, and prints success.
 func completeLogin(apiURL, apiKey, orgID, orgName string, debug bool) error {
 	// Verify API key works by calling /v1/cli-auth/verify
@@ -201,15 +218,7 @@ func completeLogin(apiURL, apiKey, orgID, orgName string, debug bool) error {
 	// Debug: show what we're about to verify
 	if debug {
 		fmt.Println()
-		fmt.Printf("[debug] API URL: %s\n", apiURL)
-		fmt.Printf("[debug] API Key length: %d\n", len(apiKey))
-		if len(apiKey) > 10 {
-			fmt.Printf("[debug] API Key prefix: %s...\n", apiKey[:10])
-		} else {
-			fmt.Printf("[debug] API Key: %s (short key)\n", apiKey)
-		}
-		fmt.Printf("[debug] Org ID from callback: %s\n", orgID)
-		fmt.Printf("[debug] Org Name from callback: %s\n", orgName)
+		printLoginDebug(os.Stdout, apiURL, apiKey, orgID, orgName)
 	}
 
 	// Create client with verbosity options
@@ -249,8 +258,8 @@ func completeLogin(apiURL, apiKey, orgID, orgName string, debug bool) error {
 	// Generate context name
 	contextName := generateContextName(orgName, apiURL)
 
-	// Load or create config
-	cfg, err := config.Load()
+	// Load or create config (--config, STACKEYE_CONFIG, or the default path)
+	cfg, err := cliconfig.LoadFile()
 	if err != nil {
 		return fmt.Errorf("failed to load config: %w", err)
 	}
@@ -280,7 +289,7 @@ func completeLogin(apiURL, apiKey, orgID, orgName string, debug bool) error {
 	cfg.SetContext(contextName, newCtx)
 	cfg.CurrentContext = contextName
 
-	if err := cfg.Save(); err != nil {
+	if err := cliconfig.SaveFile(cfg); err != nil {
 		return fmt.Errorf("failed to save config: %w", err)
 	}
 
@@ -291,7 +300,7 @@ func completeLogin(apiURL, apiKey, orgID, orgName string, debug bool) error {
 	fmt.Printf("  Context:      %s\n", contextName)
 	fmt.Printf("  API URL:      %s\n", apiURL)
 	fmt.Println()
-	fmt.Println("Credentials saved to:", config.ConfigPath())
+	fmt.Println("Credentials saved to:", cliconfig.ConfigPath())
 
 	return nil
 }
@@ -299,7 +308,7 @@ func completeLogin(apiURL, apiKey, orgID, orgName string, debug bool) error {
 // checkExistingAuth checks if user is already authenticated to this API URL.
 // If so, prompts for confirmation before proceeding.
 func checkExistingAuth(apiURL string) error {
-	cfg, err := config.Load()
+	cfg, err := cliconfig.LoadFile()
 	if err != nil {
 		// No config or load error, proceed with login
 		return nil

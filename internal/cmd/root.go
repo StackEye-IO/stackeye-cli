@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/StackEye-IO/stackeye-cli/internal/api"
+	cliconfig "github.com/StackEye-IO/stackeye-cli/internal/config"
 	"github.com/StackEye-IO/stackeye-cli/internal/debug"
 	clierrors "github.com/StackEye-IO/stackeye-cli/internal/errors"
 	cliinteractive "github.com/StackEye-IO/stackeye-cli/internal/interactive"
@@ -69,6 +70,14 @@ For more information about a command:
 }
 
 func init() {
+	// Route every config read/write (here, in commands, and in telemetry)
+	// through one resolver: --config, then STACKEYE_CONFIG, then the default.
+	cliconfig.SetConfigFlagGetter(func() string { return configFile })
+
+	// Likewise resolve the context in one place: --context, then
+	// STACKEYE_CONTEXT, then the file's current_context (stackeye-6984).
+	cliconfig.SetContextFlagGetter(func() string { return contextOverride })
+
 	// Wire up the API client helper to use our config getter
 	api.SetConfigGetter(GetConfig)
 
@@ -124,7 +133,7 @@ func init() {
 
 	// Register persistent flags available to all commands
 	rootCmd.PersistentFlags().StringVar(&configFile, "config", "", "config file path (default: ~/.config/stackeye/config.yaml)")
-	rootCmd.PersistentFlags().StringVar(&contextOverride, "context", "", "override current context from config")
+	rootCmd.PersistentFlags().StringVar(&contextOverride, "context", "", "context to use for this command (overrides STACKEYE_CONTEXT and the config's current context)")
 	rootCmd.PersistentFlags().BoolVar(&debugFlag, "debug", false, "enable debug output (shorthand for --v=6)")
 	rootCmd.PersistentFlags().BoolVar(&verboseFlag, "verbose", false, "show HTTP requests and config details (shorthand for --v=5)")
 	rootCmd.PersistentFlags().IntVarP(&verbosity, "v", "v", 0, "verbosity level (0-10): 5=requests, 6=responses, 7+=headers, 9+=bodies")
@@ -145,16 +154,17 @@ func init() {
 // loadConfig loads the configuration file and applies flag overrides.
 // Called by PersistentPreRunE before any subcommand executes.
 func loadConfig() error {
-	var cfg *config.Config
-	var err error
+	return loadConfigWithContext(true)
+}
 
-	// Load config from custom path or default location
-	if configFile != "" {
-		cfg, err = config.LoadFrom(configFile)
-	} else {
-		cfg, err = config.Load()
-	}
-
+// loadConfigWithContext is loadConfig. With applyContext false it does not
+// apply or validate the context override: for a command that resolves its
+// own target context and may create it (config set-key, whose local
+// --context shadows root's flag).
+func loadConfigWithContext(applyContext bool) error {
+	// Load config from --config, STACKEYE_CONFIG, or the default location.
+	configPath := cliconfig.ConfigPath()
+	cfg, err := cliconfig.LoadFile()
 	if err != nil {
 		// Config read/parse errors are fatal
 		return fmt.Errorf("failed to load configuration: %w", err)
@@ -232,17 +242,17 @@ func loadConfig() error {
 		cfg.Preferences.DefaultTimeout = timeoutSeconds
 	}
 
-	// --context flag overrides current_context from config
-	if contextOverride != "" {
-		// Validate that the context exists before overriding
-		if _, err := cfg.GetContext(contextOverride); err != nil {
-			return fmt.Errorf("context %q not found in configuration", contextOverride)
+	// Select the context for this run: --context, then STACKEYE_CONTEXT, then
+	// the file's current_context. The override must name an existing context.
+	// cfg is kept for the run only and never saved (stackeye-6984).
+	if applyContext {
+		if err := cliconfig.ApplyContextOverride(cfg); err != nil {
+			return err
 		}
-		cfg.CurrentContext = contextOverride
 	}
 
 	loadedConfig = cfg
-	debug.ConfigLoaded(configFile, cfg.CurrentContext)
+	debug.ConfigLoaded(configPath, cfg.CurrentContext)
 	return nil
 }
 

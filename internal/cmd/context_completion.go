@@ -25,8 +25,10 @@ func ContextCompletion() func(cmd *cobra.Command, args []string, toComplete stri
 			return nil, cobra.ShellCompDirectiveNoFileComp
 		}
 
-		// Try to load configuration
-		cfg, err := config.Load()
+		// Read the file as it is: an unknown --context or STACKEYE_CONTEXT
+		// must not hide every context from completion. The [current] marker
+		// follows the same precedence as every command (stackeye-6984).
+		cfg, err := config.LoadFile()
 		if err != nil {
 			// Config load error - return empty completions silently
 			return nil, cobra.ShellCompDirectiveNoFileComp
@@ -41,6 +43,8 @@ func ContextCompletion() func(cmd *cobra.Command, args []string, toComplete stri
 		if len(names) == 0 {
 			return nil, cobra.ShellCompDirectiveNoFileComp
 		}
+
+		current := config.ResolvedContextName(cfg)
 
 		// Build completion list
 		var completions []string
@@ -68,7 +72,7 @@ func ContextCompletion() func(cmd *cobra.Command, args []string, toComplete stri
 				}
 
 				// Mark current context
-				if cfg.CurrentContext == name {
+				if current == name {
 					desc += " [current]"
 				}
 

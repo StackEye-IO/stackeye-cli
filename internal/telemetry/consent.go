@@ -28,7 +28,10 @@ const ConsentPrompt = "Enable telemetry? [y/N]: "
 // This should be called early in CLI initialization, but only for interactive sessions.
 // Non-interactive sessions (piped input, CI/CD) should skip the prompt.
 func CheckAndPromptConsent(stdin io.Reader, stdout io.Writer) (bool, error) {
-	cfg, err := config.Load()
+	// Edit the file as it is on disk: config.Load's config carries the
+	// --context / STACKEYE_CONTEXT override as current_context, and saving it
+	// wrote that override to disk (stackeye-6984).
+	cfg, err := config.LoadFile()
 	if err != nil {
 		// Can't load config, skip telemetry
 		return false, nil
@@ -58,7 +61,7 @@ func CheckAndPromptConsent(stdin io.Reader, stdout io.Writer) (bool, error) {
 	cfg.Preferences.TelemetryEnabled = enabled
 	cfg.Preferences.TelemetryPrompted = true
 
-	if err := config.Save(); err != nil {
+	if err := config.SaveFile(cfg); err != nil {
 		// Failed to save, but still honor the user's choice for this session
 		return enabled, nil
 	}
@@ -106,7 +109,9 @@ func isInteractive() bool {
 // without changing their telemetry preference.
 // This is useful when the user explicitly enables/disables via command.
 func MarkPrompted() error {
-	cfg, err := config.Load()
+	// Edit the file as it is on disk, never the context-overridden config
+	// (stackeye-6984).
+	cfg, err := config.LoadFile()
 	if err != nil {
 		return err
 	}
@@ -116,5 +121,5 @@ func MarkPrompted() error {
 	}
 	cfg.Preferences.TelemetryPrompted = true
 
-	return config.Save()
+	return config.SaveFile(cfg)
 }

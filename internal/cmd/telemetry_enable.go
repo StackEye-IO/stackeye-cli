@@ -39,7 +39,10 @@ Examples:
 }
 
 func runTelemetryEnable(_ *cobra.Command, _ []string) error {
-	cfg, err := config.Load()
+	// Edit the file as it is on disk. config.Load applies --context and
+	// STACKEYE_CONTEXT, and saving that config wrote the override to disk as
+	// current_context (stackeye-6984).
+	cfg, err := config.LoadFile()
 	if err != nil {
 		return fmt.Errorf("failed to load config: %w", err)
 	}
@@ -51,7 +54,7 @@ func runTelemetryEnable(_ *cobra.Command, _ []string) error {
 	cfg.Preferences.TelemetryEnabled = true
 	cfg.Preferences.TelemetryPrompted = true
 
-	if err := config.Save(); err != nil {
+	if err := config.SaveFile(cfg); err != nil {
 		return fmt.Errorf("failed to save config: %w", err)
 	}
 
