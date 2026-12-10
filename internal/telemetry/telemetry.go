@@ -118,8 +118,10 @@ func (c *Client) loadConfig() {
 		}
 	}
 
-	// Load from config file
-	cfg, err := config.Load()
+	// Load from config file. Preferences do not depend on the context, so
+	// read the file as it is: an unknown --context / STACKEYE_CONTEXT must
+	// not silently turn telemetry off (stackeye-6984).
+	cfg, err := config.LoadFile()
 	if err != nil {
 		c.enabled = false
 		return

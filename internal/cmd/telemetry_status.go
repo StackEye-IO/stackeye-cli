@@ -36,8 +36,8 @@ func runTelemetryStatus(_ *cobra.Command, _ []string) error {
 	envOverride := os.Getenv(telemetry.EnvTelemetry)
 	hasEnvOverride := envOverride != ""
 
-	// Load config to show stored preference
-	cfg, err := config.Load()
+	// Load config to show the stored preference, as it is on disk
+	cfg, err := config.LoadFile()
 	if err != nil {
 		return fmt.Errorf("failed to load config: %w", err)
 	}

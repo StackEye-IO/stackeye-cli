@@ -384,8 +384,14 @@ func runNonInteractiveStatus(ctx context.Context, flags *setupFlags) error {
 		return nil
 	}
 
-	// Check for valid context
-	currentCtx, err := cfg.GetCurrentContext()
+	// Check for valid context: --context, then STACKEYE_CONTEXT, then the
+	// file's current_context, as for every command (stackeye-6984).
+	// An override naming no context is an error, as it is under root.
+	contextName := cliconfig.ResolvedContextName(cfg)
+	currentCtx, err := cfg.GetContext(contextName)
+	if override, source := cliconfig.ContextOverride(); err != nil && override != "" {
+		return cliconfig.ContextNotFoundError(override, source)
+	}
 	if err != nil || currentCtx.APIKey == "" {
 		fmt.Println("Status: Not authenticated")
 		fmt.Println()
@@ -419,7 +425,7 @@ func runNonInteractiveStatus(ctx context.Context, flags *setupFlags) error {
 	// Configuration is valid
 	fmt.Println("Status: Configured and ready")
 	fmt.Println()
-	fmt.Printf("Context:      %s\n", cfg.CurrentContext)
+	fmt.Printf("Context:      %s\n", contextName)
 	fmt.Printf("Organization: %s\n", currentCtx.OrganizationName)
 	fmt.Printf("API URL:      %s\n", currentCtx.APIURL)
 	fmt.Println()

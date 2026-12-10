@@ -4,6 +4,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"os"
 
 	cliconfig "github.com/StackEye-IO/stackeye-cli/internal/config"
 	"github.com/StackEye-IO/stackeye-go-sdk/config"
@@ -173,6 +174,7 @@ func runContextUse(name string) error {
 	// Check if already using this context
 	if cfg.CurrentContext == name {
 		fmt.Printf("Already using context %q\n", name)
+		warnEnvContextShadows(name)
 		return nil
 	}
 
@@ -188,8 +190,21 @@ func runContextUse(name string) error {
 		fmt.Printf(" (%s)", ctx.OrganizationName)
 	}
 	fmt.Println()
+	warnEnvContextShadows(name)
 
 	return nil
+}
+
+// warnEnvContextShadows tells the user, on stderr, that STACKEYE_CONTEXT
+// selects a different context than the current_context just saved, so
+// commands run with it set will not use name (stackeye-6984).
+func warnEnvContextShadows(name string) {
+	env := os.Getenv(cliconfig.EnvContext)
+	if env == "" || env == name {
+		return
+	}
+	fmt.Fprintf(os.Stderr, "Note: %s=%s overrides the current context; unset it to use %q.\n",
+		cliconfig.EnvContext, env, name)
 }
 
 // newContextCurrentCmd creates the current subcommand to display active context.

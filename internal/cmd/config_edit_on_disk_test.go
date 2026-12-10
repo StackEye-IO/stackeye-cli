@@ -175,11 +175,13 @@ func TestOrgSwitch_SavesToTheContextThatListedOrgs(t *testing.T) {
 		wantKey   string
 		untouched string
 	}{
-		// Root ignores STACKEYE_CONTEXT, so the file's current context is
-		// used. The switch used to land in "other".
-		{"env", []string{"org", "switch", "new-org"}, "other", "target", targetAPIKey, "other"},
+		// STACKEYE_CONTEXT selects "other" for root and the API client
+		// alike (stackeye-6984; root used to ignore it).
+		{"env", []string{"org", "switch", "new-org"}, "other", "other", otherAPIKey, "target"},
 		// --context selects "other". The switch used to land in "target".
 		{"flag", []string{"--context", "other", "org", "switch", "new-org"}, "", "other", otherAPIKey, "target"},
+		// --context wins over STACKEYE_CONTEXT.
+		{"flag beats env", []string{"--context", "target", "org", "switch", "new-org"}, "other", "target", targetAPIKey, "other"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, key := orgServer(t)
