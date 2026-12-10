@@ -4,7 +4,6 @@ package cmd
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"time"
 
 	"github.com/StackEye-IO/stackeye-cli/internal/api"
@@ -73,7 +72,7 @@ Examples:
 // runStatusPageAddProbe executes the status-page add-probe command logic.
 func runStatusPageAddProbe(ctx context.Context, idArg string, flags *statusPageAddProbeFlags) error {
 	// Parse and validate status page ID
-	id, err := strconv.ParseUint(idArg, 10, 64)
+	id, err := parseStatusPageID(idArg)
 	if err != nil || id == 0 {
 		return fmt.Errorf("invalid status page ID %q: must be a positive integer", idArg)
 	}
@@ -120,7 +119,7 @@ func runStatusPageAddProbe(ctx context.Context, idArg string, flags *statusPageA
 
 	// Add the probe to the status page
 	addCtx, cancel := context.WithTimeout(ctx, statusPageAddProbeTimeout)
-	probe, err := client.AddProbeToStatusPage(addCtx, apiClient, uint(id), req)
+	probe, err := client.AddProbeToStatusPage(addCtx, apiClient, id, req)
 	cancel()
 
 	if err != nil {

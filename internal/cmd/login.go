@@ -4,6 +4,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"regexp"
@@ -193,6 +194,21 @@ func extractEnvironment(apiURL string) string {
 	return ""
 }
 
+// printLoginDebug writes the --debug diagnostics for completeLogin.
+//
+// It never writes any character of the API key: only its length and whether
+// it carries the expected "se_" prefix. Debug output is routinely pasted into
+// tickets and captured in CI logs, and even a 10-character prefix of an
+// se_<64 hex> key discloses part of a live secret (stackeye-6568, CodeQL
+// go/clear-text-logging).
+func printLoginDebug(w io.Writer, apiURL, apiKey, orgID, orgName string) {
+	fmt.Fprintf(w, "[debug] API URL: %s\n", apiURL)
+	fmt.Fprintf(w, "[debug] API Key length: %d\n", len(apiKey))
+	fmt.Fprintf(w, "[debug] API Key has se_ prefix: %t\n", strings.HasPrefix(apiKey, "se_"))
+	fmt.Fprintf(w, "[debug] Org ID from callback: %s\n", orgID)
+	fmt.Fprintf(w, "[debug] Org Name from callback: %s\n", orgName)
+}
+
 // completeLogin verifies the API key, saves the configuration, and prints success.
 func completeLogin(apiURL, apiKey, orgID, orgName string, debug bool) error {
 	// Verify API key works by calling /v1/cli-auth/verify
@@ -202,15 +218,7 @@ func completeLogin(apiURL, apiKey, orgID, orgName string, debug bool) error {
 	// Debug: show what we're about to verify
 	if debug {
 		fmt.Println()
-		fmt.Printf("[debug] API URL: %s\n", apiURL)
-		fmt.Printf("[debug] API Key length: %d\n", len(apiKey))
-		if len(apiKey) > 10 {
-			fmt.Printf("[debug] API Key prefix: %s...\n", apiKey[:10])
-		} else {
-			fmt.Printf("[debug] API Key: %s (short key)\n", apiKey)
-		}
-		fmt.Printf("[debug] Org ID from callback: %s\n", orgID)
-		fmt.Printf("[debug] Org Name from callback: %s\n", orgName)
+		printLoginDebug(os.Stdout, apiURL, apiKey, orgID, orgName)
 	}
 
 	// Create client with verbosity options
