@@ -19,7 +19,7 @@ jobs:
   # resolution and therefore no access to the private stackeye-go-sdk.
   validate-public:
     name: Format Check
-    runs-on: self-hosted-linux
+    runs-on: self-hosted-linux-small
     timeout-minutes: 5
 
     permissions:
@@ -50,7 +50,7 @@ jobs:
   # ordering, not a guard).
   validate-private:
     name: Lint, Test & Build
-    runs-on: self-hosted-linux
+    runs-on: self-hosted-linux-large
     timeout-minutes: 15
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
 
