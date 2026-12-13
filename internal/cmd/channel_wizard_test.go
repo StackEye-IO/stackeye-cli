@@ -67,6 +67,7 @@ func TestSupportedChannelTypes(t *testing.T) {
 		"slack":     false,
 		"webhook":   false,
 		"pagerduty": false,
+		"sms":       false,
 	}
 
 	for _, ct := range supportedChannelTypes {
@@ -84,7 +85,7 @@ func TestSupportedChannelTypes(t *testing.T) {
 		}
 	}
 
-	// discord, teams and sms are not generally available: they must not be offered.
+	// discord and teams are not generally available: they must not be offered.
 	for _, ct := range supportedChannelTypes {
 		if comingSoonChannelTypes[client.ChannelType(ct.value)] {
 			t.Errorf("coming-soon channel type %q must not be offered by the wizard", ct.value)

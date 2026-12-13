@@ -17,15 +17,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// allowSMSForTest lifts the local coming-soon refusal for sms, as if SMS were
-// generally available, for the duration of the test.
-func allowSMSForTest(t *testing.T) {
-	t.Helper()
-	prev := comingSoonChannelTypes[client.ChannelTypeSMS]
-	comingSoonChannelTypes[client.ChannelTypeSMS] = false
-	t.Cleanup(func() { comingSoonChannelTypes[client.ChannelTypeSMS] = prev })
-}
-
 // stubSMSConsentPrompt replaces the terminal check and the prompt. asked counts
 // how many times the prompt was shown.
 func stubSMSConsentPrompt(t *testing.T, canPrompt bool, answer bool, answerErr error) *int32 {
@@ -177,7 +168,6 @@ func captureChannelWrites(t *testing.T, existing map[string]any) (*[]map[string]
 }
 
 func TestRunChannelCreate_SMSWithFlagSendsConsent(t *testing.T) {
-	allowSMSForTest(t)
 	stubSMSConsentPrompt(t, false, false, nil)
 	bodies, writes := captureChannelWrites(t, nil)
 
@@ -193,7 +183,6 @@ func TestRunChannelCreate_SMSWithFlagSendsConsent(t *testing.T) {
 }
 
 func TestRunChannelCreate_SMSPromptYesSendsConsent(t *testing.T) {
-	allowSMSForTest(t)
 	asked := stubSMSConsentPrompt(t, true, true, nil)
 	bodies, _ := captureChannelWrites(t, nil)
 
@@ -209,7 +198,6 @@ func TestRunChannelCreate_SMSPromptYesSendsConsent(t *testing.T) {
 }
 
 func TestRunChannelCreate_SMSWithoutConsentRefusedBeforeAPI(t *testing.T) {
-	allowSMSForTest(t)
 	for name, canPrompt := range map[string]bool{"non-interactive": false, "prompt answered no": true} {
 		t.Run(name, func(t *testing.T) {
 			stubSMSConsentPrompt(t, canPrompt, false, nil)
@@ -228,7 +216,6 @@ func TestRunChannelCreate_SMSWithoutConsentRefusedBeforeAPI(t *testing.T) {
 }
 
 func TestRunChannelCreate_SMSFromFileWithFlagSendsConsent(t *testing.T) {
-	allowSMSForTest(t)
 	stubSMSConsentPrompt(t, false, false, nil)
 	bodies, _ := captureChannelWrites(t, nil)
 	path := writeTestYAML(t, "name: On-call SMS\ntype: sms\nconfig:\n  phone_number: \"+15550100000\"\n")
@@ -365,7 +352,6 @@ func writeTestYAML(t *testing.T, content string) string {
 }
 
 func TestRunChannelCreate_DryRunNeverPrompts(t *testing.T) {
-	allowSMSForTest(t)
 	asked := stubSMSConsentPrompt(t, true, true, nil)
 	_, writes := captureChannelWrites(t, nil)
 	prev := dryRun
@@ -398,5 +384,89 @@ func TestSMSConsentDryRunNote(t *testing.T) {
 	stubSMSConsentPrompt(t, true, false, nil)
 	if got := smsConsentDryRunNote(false); !strings.Contains(got, "prompt") {
 		t.Errorf("terminal: %q", got)
+	}
+}
+
+// apiErrorServer answers every write with status and {"error": code}.
+func apiErrorServer(t *testing.T, existing map[string]any, status int, code string) *int32 {
+	t.Helper()
+	var writes int32
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet {
+			_ = json.NewEncoder(w).Encode(existing)
+			return
+		}
+		atomic.AddInt32(&writes, 1)
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": code, "message": "raw server text " + code})
+	})
+	_, cleanup := setupMockAPIServer(t, handler)
+	t.Cleanup(cleanup)
+	return &writes
+}
+
+// The API, not the CLI, decides whether SMS is available. Both of its "not
+// available" answers become one clear message with no raw server text.
+func TestRunChannelCreate_SMSNotAvailableFromAPI(t *testing.T) {
+	cases := map[string]struct {
+		status int
+		code   string
+	}{
+		"not GA (400 channel_type_not_available)": {http.StatusBadRequest, "channel_type_not_available"},
+		"no sender (503 sms_unavailable)":         {http.StatusServiceUnavailable, "sms_unavailable"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			stubSMSConsentPrompt(t, false, false, nil)
+			writes := apiErrorServer(t, nil, tc.status, tc.code)
+			err := runChannelCreate(context.Background(), &channelCreateFlags{
+				name: "On-call SMS", channelType: "sms", phoneNumber: "+15550100000", smsConsent: true, enabled: true,
+			})
+			if *writes != 1 {
+				t.Fatalf("expected the request to reach the API once, got %d", *writes)
+			}
+			if err == nil || err.Error() != smsNotAvailableMessage {
+				t.Fatalf("expected %q, got %v", smsNotAvailableMessage, err)
+			}
+			if string(client.GetErrorCode(err)) != tc.code {
+				t.Errorf("error must still unwrap to the API code %q, got %q", tc.code, client.GetErrorCode(err))
+			}
+		})
+	}
+}
+
+func TestRunChannelCreate_SMSOtherAPIErrorKeepsDetail(t *testing.T) {
+	stubSMSConsentPrompt(t, false, false, nil)
+	apiErrorServer(t, nil, http.StatusBadRequest, "sms_unsupported_country")
+	err := runChannelCreate(context.Background(), &channelCreateFlags{
+		name: "UK SMS", channelType: "sms", phoneNumber: "+447911123456", smsConsent: true, enabled: true,
+	})
+	if err == nil || err.Error() == smsNotAvailableMessage || !strings.HasPrefix(err.Error(), "failed to create channel") {
+		t.Fatalf("other SMS errors must keep the API detail, got %v", err)
+	}
+}
+
+func TestChannelUpdate_SMSNotAvailableFromAPI(t *testing.T) {
+	id := uuid.New()
+	existing := channelJSON(id, "sms", `{"phone_number":"+15550100000"}`)
+	stubSMSConsentPrompt(t, false, false, nil)
+
+	apiErrorServer(t, existing, http.StatusBadRequest, "channel_type_not_available")
+	if err := runUpdate(t, id.String(), "--phone-number", "+15550100001", "--sms-consent"); err == nil || err.Error() != smsNotAvailableMessage {
+		t.Fatalf("flags: expected %q, got %v", smsNotAvailableMessage, err)
+	}
+
+	apiErrorServer(t, existing, http.StatusServiceUnavailable, "sms_unavailable")
+	path := writeTestYAML(t, "config:\n  phone_number: \"+15550100001\"\n")
+	if err := runUpdate(t, id.String(), "--from-file", path, "--sms-consent"); err == nil || err.Error() != smsNotAvailableMessage {
+		t.Fatalf("from-file: expected %q, got %v", smsNotAvailableMessage, err)
+	}
+}
+
+func TestChannelCreateError_NonSMSKeepsComingSoon(t *testing.T) {
+	err := channelCreateError(&client.APIError{StatusCode: 400, Code: client.ErrorCodeChannelTypeNotAvailable, Message: "x"}, client.ChannelTypeTeams)
+	if err.Error() == smsNotAvailableMessage || !strings.Contains(err.Error(), "coming soon") {
+		t.Fatalf("non-sms types keep the coming-soon message, got %v", err)
 	}
 }

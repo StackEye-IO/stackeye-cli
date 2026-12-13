@@ -184,9 +184,10 @@ func runChannelUpdate(cmd *cobra.Command, idArg string, flags *channelUpdateFlag
 	ctx, cancel := context.WithTimeout(cmd.Context(), channelUpdateTimeout)
 	defer cancel()
 
-	channel, err := client.UpdateChannel(ctx, apiClient, channelID, req)
+	channel, err := client.UpdateChannel(smsWriteContext(ctx, req.SMSConsent), apiClient, channelID, req)
 	if err != nil {
-		return fmt.Errorf("failed to update channel: %w", err)
+		// --phone-number is accepted only for sms channels.
+		return channelUpdateError(err, cmd.Flags().Changed("phone-number"))
 	}
 
 	// Print the updated channel using the configured output format
@@ -510,6 +511,17 @@ func buildUpdatedSMSConfig(cmd *cobra.Command, flags *channelUpdateFlags, channe
 	return buildSMSConfig(current.PhoneNumber)
 }
 
+// channelUpdateError explains the API's "SMS not available" answers for an sms
+// config change (stackeye-7104) and wraps every other failure unchanged.
+func channelUpdateError(err error, smsConfigChange bool) error {
+	if smsConfigChange {
+		if e := smsNotAvailableError(err); e != nil {
+			return e
+		}
+	}
+	return fmt.Errorf("failed to update channel: %w", err)
+}
+
 // runChannelUpdateFromFile executes channel update from a YAML file.
 func runChannelUpdateFromFile(ctx context.Context, apiClient *client.Client, channelID uuid.UUID, filePath string, smsConsent bool) error {
 	data, err := os.ReadFile(filePath)
@@ -524,6 +536,7 @@ func runChannelUpdateFromFile(ctx context.Context, apiClient *client.Client, cha
 
 	req := &client.UpdateChannelRequest{}
 	hasUpdates := false
+	isSMS := false
 
 	// Apply name if provided
 	if cfg.Name != nil {
@@ -550,6 +563,7 @@ func runChannelUpdateFromFile(ctx context.Context, apiClient *client.Client, cha
 			return fmt.Errorf("failed to get current channel: %w", err)
 		}
 
+		isSMS = channel.Type == client.ChannelTypeSMS
 		config, err := buildConfigFromUpdateYAML(channel, cfg.Config)
 		if err != nil {
 			return err
@@ -573,9 +587,9 @@ func runChannelUpdateFromFile(ctx context.Context, apiClient *client.Client, cha
 	reqCtx, cancel := context.WithTimeout(ctx, channelUpdateTimeout)
 	defer cancel()
 
-	channel, err := client.UpdateChannel(reqCtx, apiClient, channelID, req)
+	channel, err := client.UpdateChannel(smsWriteContext(reqCtx, req.SMSConsent), apiClient, channelID, req)
 	if err != nil {
-		return fmt.Errorf("failed to update channel: %w", err)
+		return channelUpdateError(err, isSMS)
 	}
 
 	return output.Print(channel)

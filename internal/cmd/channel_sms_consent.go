@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -151,4 +152,39 @@ func smsConsentDryRunNote(flagGiven bool) string {
 	default:
 		return "missing: pass --sms-consent (the real run would be refused)"
 	}
+}
+
+// smsNotAvailableMessage is shown when the API refuses SMS as not available.
+const smsNotAvailableMessage = "SMS is not available yet on this StackEye account"
+
+// smsUnavailableCode is the API's 503 code when SMS sending is not set up.
+const smsUnavailableCode client.ErrorCode = "sms_unavailable"
+
+// errSMSNotAvailable prints only the friendly message but still unwraps to the
+// API error, so callers can inspect the code.
+type errSMSNotAvailable struct{ apiErr error }
+
+func (e *errSMSNotAvailable) Error() string { return smsNotAvailableMessage }
+func (e *errSMSNotAvailable) Unwrap() error { return e.apiErr }
+
+// smsNotAvailableError returns errSMSNotAvailable when err is the API saying
+// SMS is not available: 400 channel_type_not_available (SMS not GA yet) or
+// 503 sms_unavailable (no SMS sender wired). Otherwise it returns nil.
+func smsNotAvailableError(err error) error {
+	code := client.GetErrorCode(err)
+	if client.IsChannelTypeNotAvailable(err) || code == client.ErrorCodeChannelTypeNotAvailable || code == smsUnavailableCode {
+		return &errSMSNotAvailable{apiErr: err}
+	}
+	return nil
+}
+
+// smsWriteContext makes an SMS create or renumber (a request carrying consent)
+// a single attempt. A retried 5xx would hide the API's 503 sms_unavailable
+// behind "giving up after N attempts", and a retried write that the server had
+// already applied could send the number a second confirmation SMS.
+func smsWriteContext(ctx context.Context, carriesConsent bool) context.Context {
+	if carriesConsent {
+		return client.WithoutRetry(ctx)
+	}
+	return ctx
 }

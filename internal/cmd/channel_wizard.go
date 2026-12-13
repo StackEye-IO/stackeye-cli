@@ -26,13 +26,15 @@ type wizardChannelType struct {
 }
 
 // supportedChannelTypes defines the channel types available in the wizard.
-// discord, teams and sms are deliberately absent: the API refuses to create them
+// discord and teams are deliberately absent: the API refuses to create them
 // until they are generally available (channel_type_not_available, stackeye-6825).
+// sms is offered; the server decides whether it is available (stackeye-7104).
 var supportedChannelTypes = []wizardChannelType{
 	{value: "email", label: "Email", description: "Send notifications to email addresses"},
 	{value: "slack", label: "Slack", description: "Post to Slack channels via webhooks"},
 	{value: "webhook", label: "Webhook", description: "Send HTTP requests to custom endpoints"},
 	{value: "pagerduty", label: "PagerDuty", description: "Create incidents in PagerDuty"},
+	{value: "sms", label: "SMS", description: "Send SMS alerts to a US or Canada phone number"},
 }
 
 // pagerDutySeverities defines valid PagerDuty severity levels.
@@ -60,8 +62,12 @@ Supported Channel Types:
               Prompts for: URL, HTTP method, custom headers
   pagerduty   Create incidents in PagerDuty
               Prompts for: routing key, severity level
+  sms         Send SMS alerts to a US or Canada (+1) phone number
+              Prompts for: phone number, then the owner's consent (the
+              consent terms are shown; the default answer is No). If SMS is
+              not available yet on your account, the API refuses it
 
-Coming soon (not offered yet): discord, teams, sms
+Coming soon (not offered yet): discord, teams
 
 After creating the channel, the wizard offers to send a test notification
 to verify the configuration works correctly.
@@ -485,9 +491,9 @@ func stepCreateChannel(ctx context.Context, w *interactive.Wizard) error {
 	}
 
 	// Create the channel
-	channel, err := client.CreateChannel(ctx, apiClient, req)
+	channel, err := client.CreateChannel(smsWriteContext(ctx, req.SMSConsent), apiClient, req)
 	if err != nil {
-		return channelCreateError(err)
+		return channelCreateError(err, req.Type)
 	}
 
 	// Store the channel ID for the test step
