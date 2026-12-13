@@ -183,18 +183,23 @@ func runChannelCreate(ctx context.Context, flags *channelCreateFlags) error {
 		}
 	}
 
+	// Dry-run check: after validation/request building, before API calls.
+	// Dry-run never prompts for SMS consent; it reports how consent would be given.
+	if GetDryRun() {
+		if req.Type != client.ChannelTypeSMS && flags.smsConsent {
+			return fmt.Errorf("--sms-consent applies only to sms channels")
+		}
+		details := []string{"Name", req.Name, "Type", string(req.Type)}
+		if req.Type == client.ChannelTypeSMS {
+			details = append(details, "SMS consent", smsConsentDryRunNote(flags.smsConsent))
+		}
+		dryrun.PrintAction("create", "channel", details...)
+		return nil
+	}
+
 	// SMS needs explicit consent from the number's owner (stackeye-7104).
 	if err := applySMSConsentForCreate(req, flags.smsConsent); err != nil {
 		return err
-	}
-
-	// Dry-run check: after validation/request building, before API calls
-	if GetDryRun() {
-		dryrun.PrintAction("create", "channel",
-			"Name", req.Name,
-			"Type", string(req.Type),
-		)
-		return nil
 	}
 
 	// Get authenticated API client

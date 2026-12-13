@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -75,10 +76,18 @@ func TestResolveSMSConsent_NonInteractiveWithoutFlagRefuses(t *testing.T) {
 	}
 }
 
-// Under go test stdout is not a terminal, so the real check must refuse to prompt.
-func TestSMSConsentCanPrompt_FalseWithoutTerminal(t *testing.T) {
-	if smsConsentCanPrompt() {
-		t.Skip("running attached to a terminal")
+func TestCanPromptOn(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("pipe: %v", err)
+	}
+	defer r.Close()
+	defer w.Close()
+	if canPromptOn(true, r.Fd()) {
+		t.Error("a piped stdin must not allow the consent prompt")
+	}
+	if canPromptOn(false, r.Fd()) {
+		t.Error("a non-interactive output (e.g. --no-input) must not allow the consent prompt")
 	}
 }
 
@@ -294,15 +303,30 @@ func TestChannelUpdate_SMSNumberChangeNeedsConsent(t *testing.T) {
 			t.Fatalf("unchanged number must not send sms_consent, got %v", (*bodies)[0])
 		}
 	})
-	t.Run("flag without number change refused", func(t *testing.T) {
+	t.Run("flag without number change is ignored with a notice", func(t *testing.T) {
 		stubSMSConsentPrompt(t, false, false, nil)
-		_, writes := captureChannelWrites(t, existing)
-		err := runUpdate(t, id.String(), "--name", "x", "--sms-consent")
-		if err == nil || !strings.Contains(err.Error(), "phone number changes") {
-			t.Fatalf("expected --sms-consent refused, got %v", err)
+		var notice bytes.Buffer
+		prev := smsConsentNotice
+		smsConsentNotice = &notice
+		t.Cleanup(func() { smsConsentNotice = prev })
+		bodies, writes := captureChannelWrites(t, existing)
+		// Re-running the same renumber must stay idempotent.
+		if err := runUpdate(t, id.String(), "--phone-number", "+15550100000", "--sms-consent"); err != nil {
+			t.Fatalf("update: %v", err)
 		}
-		if *writes != 0 {
-			t.Fatalf("no PUT expected, got %d", *writes)
+		if err := runUpdate(t, id.String(), "--name", "x", "--sms-consent"); err != nil {
+			t.Fatalf("update: %v", err)
+		}
+		if *writes != 2 {
+			t.Fatalf("expected 2 PUTs, got %d", *writes)
+		}
+		for _, b := range *bodies {
+			if _, ok := b["sms_consent"]; ok {
+				t.Fatalf("unchanged number must not send sms_consent, got %v", b)
+			}
+		}
+		if strings.Count(notice.String(), "--sms-consent ignored") != 2 {
+			t.Errorf("expected two notices, got %q", notice.String())
 		}
 	})
 }
@@ -338,4 +362,41 @@ func writeTestYAML(t *testing.T, content string) string {
 		t.Fatalf("write yaml: %v", err)
 	}
 	return path
+}
+
+func TestRunChannelCreate_DryRunNeverPrompts(t *testing.T) {
+	allowSMSForTest(t)
+	asked := stubSMSConsentPrompt(t, true, true, nil)
+	_, writes := captureChannelWrites(t, nil)
+	prev := dryRun
+	dryRun = true
+	t.Cleanup(func() { dryRun = prev })
+
+	if err := runChannelCreate(context.Background(), &channelCreateFlags{
+		name: "On-call SMS", channelType: "sms", phoneNumber: "+15550100000", enabled: true,
+	}); err != nil {
+		t.Fatalf("dry-run: %v", err)
+	}
+	if *asked != 0 || *writes != 0 {
+		t.Fatalf("dry-run must not prompt or send, asked=%d writes=%d", *asked, *writes)
+	}
+	if err := runChannelCreate(context.Background(), &channelCreateFlags{
+		name: "Ops", channelType: "email", email: "ops@example.com", smsConsent: true, enabled: true,
+	}); err == nil {
+		t.Fatal("dry-run must still refuse --sms-consent on a non-sms channel")
+	}
+}
+
+func TestSMSConsentDryRunNote(t *testing.T) {
+	stubSMSConsentPrompt(t, false, false, nil)
+	if got := smsConsentDryRunNote(true); !strings.Contains(got, "--sms-consent") {
+		t.Errorf("flag: %q", got)
+	}
+	if got := smsConsentDryRunNote(false); !strings.Contains(got, "refused") {
+		t.Errorf("no terminal: %q", got)
+	}
+	stubSMSConsentPrompt(t, true, false, nil)
+	if got := smsConsentDryRunNote(false); !strings.Contains(got, "prompt") {
+		t.Errorf("terminal: %q", got)
+	}
 }

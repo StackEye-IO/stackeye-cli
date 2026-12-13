@@ -237,8 +237,8 @@ func buildChannelUpdateRequest(cmd *cobra.Command, flags *channelUpdateFlags, ap
 		if err := applySMSConsentForUpdate(req, currentChannel, flags.smsConsent); err != nil {
 			return nil, err
 		}
-	} else if flags.smsConsent {
-		return nil, fmt.Errorf("--sms-consent applies only when an sms channel's phone number changes")
+	} else {
+		noteUnusedSMSConsent(flags.smsConsent)
 	}
 
 	// Require at least one update flag
@@ -561,8 +561,8 @@ func runChannelUpdateFromFile(ctx context.Context, apiClient *client.Client, cha
 		if err := applySMSConsentForUpdate(req, channel, smsConsent); err != nil {
 			return err
 		}
-	} else if smsConsent {
-		return fmt.Errorf("--sms-consent applies only when an sms channel's phone number changes")
+	} else {
+		noteUnusedSMSConsent(smsConsent)
 	}
 
 	if !hasUpdates {

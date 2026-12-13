@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -26,17 +27,33 @@ const smsConsentText = "I agree to receive SMS monitoring alerts from StackEye a
 const smsConsentFlagUsage = "confirm the owner of the phone number agreed to the SMS consent terms (required for sms channels when not prompted)"
 
 // errSMSConsentNotGiven is returned when the user answers No at the consent prompt.
-var errSMSConsentNotGiven = errors.New("SMS consent not given: the channel was not saved")
+var errSMSConsentNotGiven = errors.New("SMS consent not given: nothing was changed")
+
+// smsConsentNotice writes informational notices; a variable so tests can capture it.
+var smsConsentNotice io.Writer = os.Stderr
+
+// noteUnusedSMSConsent tells the user --sms-consent had no effect. It is not an
+// error, so re-running the same update stays idempotent.
+func noteUnusedSMSConsent(flagGiven bool) {
+	if flagGiven {
+		fmt.Fprintln(smsConsentNotice, "Note: --sms-consent ignored: the sms phone number is not changing.")
+	}
+}
 
 // smsConsentCanPrompt reports whether the consent prompt may be shown. It is a
 // variable so tests can force either path. --no-input, a piped stdout or a
 // non-terminal stdin all mean no prompt.
 var smsConsentCanPrompt = func() bool {
-	if !output.IsInteractive() {
+	return canPromptOn(output.IsInteractive(), os.Stdin.Fd())
+}
+
+// canPromptOn is the testable core of smsConsentCanPrompt: the output side must
+// be interactive and stdinFd must be a terminal.
+func canPromptOn(interactive bool, stdinFd uintptr) bool {
+	if !interactive {
 		return false
 	}
-	fd := os.Stdin.Fd()
-	return isatty.IsTerminal(fd) || isatty.IsCygwinTerminal(fd)
+	return isatty.IsTerminal(stdinFd) || isatty.IsCygwinTerminal(stdinFd)
 }
 
 // smsConsentAsk shows the consent text and asks the user to agree. It is a
@@ -90,15 +107,13 @@ func smsPhoneNumber(config json.RawMessage) string {
 }
 
 // applySMSConsentForUpdate sets req.SMSConsent when an update changes an SMS
-// channel's phone number, which the API requires (stackeye-6876). It refuses
-// --sms-consent when the update does not change the number.
+// channel's phone number, which the API requires (stackeye-6876). When the
+// number does not change, --sms-consent is ignored with a notice.
 func applySMSConsentForUpdate(req *client.UpdateChannelRequest, channel *client.Channel, flagGiven bool) error {
 	numberChanged := channel != nil && channel.Type == client.ChannelTypeSMS && req.Config != nil &&
 		smsPhoneNumber(req.Config) != smsPhoneNumber(channel.Config)
 	if !numberChanged {
-		if flagGiven {
-			return fmt.Errorf("--sms-consent applies only when an sms channel's phone number changes")
-		}
+		noteUnusedSMSConsent(flagGiven)
 		return nil
 	}
 	consent, err := resolveSMSConsent(flagGiven, smsPhoneNumber(req.Config))
@@ -124,4 +139,16 @@ func applySMSConsentForCreate(req *client.CreateChannelRequest, flagGiven bool) 
 	}
 	req.SMSConsent = consent
 	return nil
+}
+
+// smsConsentDryRunNote describes, for --dry-run, how SMS consent would be given.
+func smsConsentDryRunNote(flagGiven bool) string {
+	switch {
+	case flagGiven:
+		return "given via --sms-consent"
+	case smsConsentCanPrompt():
+		return "would be asked at a prompt"
+	default:
+		return "missing: pass --sms-consent (the real run would be refused)"
+	}
 }
