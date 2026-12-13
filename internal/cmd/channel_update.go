@@ -46,6 +46,7 @@ type channelUpdateFlags struct {
 
 	// Type-specific: sms
 	phoneNumber *string
+	smsConsent  bool
 
 	// YAML file input
 	fromFile string
@@ -109,6 +110,11 @@ Examples:
     --method PUT \
     --headers '{"Authorization":"Bearer {token}"}'
 
+  # Change an SMS channel's phone number (the new number's owner must consent;
+  # in a terminal the CLI shows the terms and asks, in scripts pass --sms-consent)
+  stackeye channel update 550e8400-e29b-41d4-a716-446655440000 \
+    --phone-number {new-phone-e164} --sms-consent
+
   # Update PagerDuty severity
   stackeye channel update 550e8400-e29b-41d4-a716-446655440000 --severity warning
 
@@ -133,6 +139,7 @@ Examples:
 	cmd.Flags().StringVar(stringPtrVar(&flags.routingKey), "routing-key", "", "routing key (for pagerduty type)")
 	cmd.Flags().StringVar(stringPtrVar(&flags.severity), "severity", "", "severity level (for pagerduty type)")
 	cmd.Flags().StringVar(stringPtrVar(&flags.phoneNumber), "phone-number", "", "phone number in E.164 format (for sms type)")
+	cmd.Flags().BoolVar(&flags.smsConsent, "sms-consent", false, "confirm the owner of the new phone number agreed to the SMS consent terms (required when an sms channel's number changes and you are not prompted)")
 
 	// File input
 	cmd.Flags().StringVar(&flags.fromFile, "from-file", "", "update channel from YAML file")
@@ -164,7 +171,7 @@ func runChannelUpdate(cmd *cobra.Command, idArg string, flags *channelUpdateFlag
 
 	// Handle --from-file if provided
 	if flags.fromFile != "" {
-		return runChannelUpdateFromFile(cmd.Context(), apiClient, channelID, flags.fromFile)
+		return runChannelUpdateFromFile(cmd.Context(), apiClient, channelID, flags.fromFile, flags.smsConsent)
 	}
 
 	// Build request from flags
@@ -225,6 +232,13 @@ func buildChannelUpdateRequest(cmd *cobra.Command, flags *channelUpdateFlags, ap
 		}
 		req.Config = config
 		hasUpdates = true
+
+		// A new SMS number needs explicit consent (stackeye-7104).
+		if err := applySMSConsentForUpdate(req, currentChannel, flags.smsConsent); err != nil {
+			return nil, err
+		}
+	} else if flags.smsConsent {
+		return nil, fmt.Errorf("--sms-consent applies only when an sms channel's phone number changes")
 	}
 
 	// Require at least one update flag
@@ -497,7 +511,7 @@ func buildUpdatedSMSConfig(cmd *cobra.Command, flags *channelUpdateFlags, channe
 }
 
 // runChannelUpdateFromFile executes channel update from a YAML file.
-func runChannelUpdateFromFile(ctx context.Context, apiClient *client.Client, channelID uuid.UUID, filePath string) error {
+func runChannelUpdateFromFile(ctx context.Context, apiClient *client.Client, channelID uuid.UUID, filePath string, smsConsent bool) error {
 	data, err := os.ReadFile(filePath)
 	if err != nil {
 		return fmt.Errorf("failed to read file %q: %w", filePath, err)
@@ -542,6 +556,13 @@ func runChannelUpdateFromFile(ctx context.Context, apiClient *client.Client, cha
 		}
 		req.Config = config
 		hasUpdates = true
+
+		// A new SMS number needs explicit consent (stackeye-7104).
+		if err := applySMSConsentForUpdate(req, channel, smsConsent); err != nil {
+			return err
+		}
+	} else if smsConsent {
+		return fmt.Errorf("--sms-consent applies only when an sms channel's phone number changes")
 	}
 
 	if !hasUpdates {

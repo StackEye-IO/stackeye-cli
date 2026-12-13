@@ -421,6 +421,12 @@ func stepSMSConfig(_ context.Context, w *interactive.Wizard) error {
 	}
 
 	w.SetData("phone_number", phoneNumber)
+
+	// The number's owner must consent before the channel is created (stackeye-7104).
+	if _, err := resolveSMSConsent(false, phoneNumber); err != nil {
+		return err
+	}
+	w.SetData("sms_consent", "true")
 	return nil
 }
 
@@ -473,6 +479,9 @@ func stepCreateChannel(ctx context.Context, w *interactive.Wizard) error {
 		Type:    client.ChannelType(channelType),
 		Config:  config,
 		Enabled: &enabled,
+	}
+	if req.Type == client.ChannelTypeSMS {
+		req.SMSConsent = w.GetDataString("sms_consent") == "true"
 	}
 
 	// Create the channel

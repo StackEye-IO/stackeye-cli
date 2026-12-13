@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `channel create` and `channel update` require explicit SMS consent for sms channels: `--sms-consent`, or an interactive prompt that shows the consent terms. `--yes` and `--no-input` never imply consent (stackeye-7104)
 - Dynamic shell completion for context commands (Task #7163)
 - Error message formatting utilities (Task #7164)
 - Dynamic shell completion for probe IDs (Task #7162)

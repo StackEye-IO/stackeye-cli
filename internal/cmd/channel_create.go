@@ -47,6 +47,7 @@ type channelCreateFlags struct {
 
 	// Type-specific: sms
 	phoneNumber string
+	smsConsent  bool
 
 	// Optional
 	enabled  bool
@@ -101,6 +102,15 @@ Supported Channel Types:
   pagerduty   Create incidents in PagerDuty
               Requires: --routing-key (optional: --severity)
 
+SMS consent (when sms is available):
+  An sms channel needs the consent of the phone number's owner. In a terminal
+  the CLI shows the consent terms and asks. In scripts, CI or with --no-input,
+  pass --sms-consent to confirm the owner agreed to:
+
+    ` + smsConsentText + `
+
+  Neither --yes nor --no-input gives consent.
+
 Coming soon (not available yet, the API refuses to create these):
   discord, teams, sms
 
@@ -145,6 +155,7 @@ Examples:
 	cmd.Flags().StringVar(&flags.routingKey, "routing-key", "", "routing key (for pagerduty type)")
 	cmd.Flags().StringVar(&flags.severity, "severity", "critical", "severity level: critical, error, warning, info (for pagerduty type)")
 	cmd.Flags().StringVar(&flags.phoneNumber, "phone-number", "", "phone number in E.164 format (sms is coming soon)")
+	cmd.Flags().BoolVar(&flags.smsConsent, "sms-consent", false, smsConsentFlagUsage)
 
 	// Optional flags
 	cmd.Flags().BoolVar(&flags.enabled, "enabled", true, "whether the channel is enabled")
@@ -170,6 +181,11 @@ func runChannelCreate(ctx context.Context, flags *channelCreateFlags) error {
 		if err != nil {
 			return err
 		}
+	}
+
+	// SMS needs explicit consent from the number's owner (stackeye-7104).
+	if err := applySMSConsentForCreate(req, flags.smsConsent); err != nil {
+		return err
 	}
 
 	// Dry-run check: after validation/request building, before API calls
