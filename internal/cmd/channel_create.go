@@ -341,7 +341,7 @@ func channelCreateError(err error, t client.ChannelType) error {
 		}
 	}
 	if client.IsChannelTypeNotAvailable(err) || client.GetErrorCode(err) == client.ErrorCodeChannelTypeNotAvailable {
-		return &friendlyAPIError{msg: "this channel type is coming soon and not available yet; use one of: email, slack, webhook, pagerduty, sms", apiErr: err}
+		return &friendlyAPIError{msg: "this channel type is coming soon and not available yet; use one of: email, slack, webhook, pagerduty", apiErr: err}
 	}
 	return fmt.Errorf("failed to create channel: %w", err)
 }
