@@ -65,16 +65,16 @@ func TestNewChannelCreateCmd_Long(t *testing.T) {
 	long := cmd.Long
 
 	// Should contain all channel types
-	channelTypes := []string{"email", "slack", "webhook", "pagerduty"}
+	channelTypes := []string{"email", "slack", "webhook", "pagerduty", "sms"}
 	for _, channelType := range channelTypes {
 		if !strings.Contains(long, channelType) {
 			t.Errorf("expected Long description to mention channel type %q", channelType)
 		}
 	}
 	if !strings.Contains(long, "Coming soon") {
-		t.Error("expected Long description to say discord, teams and sms are coming soon")
+		t.Error("expected Long description to say discord and teams are coming soon")
 	}
-	if strings.Contains(long, "--type discord") || strings.Contains(long, "--type teams") || strings.Contains(long, "--type sms") {
+	if strings.Contains(long, "--type discord") || strings.Contains(long, "--type teams") {
 		t.Error("Long description must not show examples for coming-soon channel types")
 	}
 
@@ -811,15 +811,20 @@ config: {}
 	}
 }
 
-func TestBuildRequestFromYAML_SMS(t *testing.T) {
+// sms is not refused locally: the server decides (stackeye-7104).
+func TestBuildRequestFromYAML_SMSNotRefusedLocally(t *testing.T) {
 	path := writeYAMLFile(t, `
-name: Not GA
+name: On-call SMS
 type: sms
-config: {}
+config:
+  phone_number: "+15551234567"
 `)
-	_, err := buildRequestFromYAML(path)
-	if err == nil || !strings.Contains(err.Error(), "coming soon") {
-		t.Fatalf("expected local coming-soon refusal for sms, got: %v", err)
+	req, err := buildRequestFromYAML(path)
+	if err != nil {
+		t.Fatalf("sms must not be refused locally, got: %v", err)
+	}
+	if req.Type != client.ChannelTypeSMS {
+		t.Errorf("type = %q", req.Type)
 	}
 }
 
@@ -1023,13 +1028,13 @@ config:
 }
 
 func TestRefuseNotAvailableChannelType(t *testing.T) {
-	for _, ct := range []client.ChannelType{client.ChannelTypeDiscord, client.ChannelTypeTeams, client.ChannelTypeSMS} {
+	for _, ct := range []client.ChannelType{client.ChannelTypeDiscord, client.ChannelTypeTeams} {
 		err := refuseNotAvailableChannelType(ct)
 		if err == nil || !strings.Contains(err.Error(), "coming soon") {
 			t.Errorf("%s: expected coming-soon refusal, got %v", ct, err)
 		}
 	}
-	for _, ct := range []client.ChannelType{client.ChannelTypeEmail, client.ChannelTypeSlack, client.ChannelTypeWebhook, client.ChannelTypePagerDuty} {
+	for _, ct := range []client.ChannelType{client.ChannelTypeEmail, client.ChannelTypeSlack, client.ChannelTypeWebhook, client.ChannelTypePagerDuty, client.ChannelTypeSMS} {
 		if err := refuseNotAvailableChannelType(ct); err != nil {
 			t.Errorf("%s: unexpected refusal: %v", ct, err)
 		}
@@ -1037,7 +1042,7 @@ func TestRefuseNotAvailableChannelType(t *testing.T) {
 }
 
 func TestBuildRequestFromFlags_ComingSoonRefusedLocally(t *testing.T) {
-	for _, typ := range []string{"discord", "TEAMS", "sms"} {
+	for _, typ := range []string{"discord", "TEAMS"} {
 		_, err := buildRequestFromFlags(&channelCreateFlags{name: "x", channelType: typ, webhookURL: "https://example.com/h", phoneNumber: "+15551234567"})
 		if err == nil || !strings.Contains(err.Error(), "coming soon") {
 			t.Errorf("%s: expected coming-soon refusal, got %v", typ, err)
@@ -1047,7 +1052,7 @@ func TestBuildRequestFromFlags_ComingSoonRefusedLocally(t *testing.T) {
 
 func TestChannelCreateError(t *testing.T) {
 	apiErr := &client.APIError{StatusCode: 400, Code: client.ErrorCodeChannelTypeNotAvailable, Message: "channel type discord is not available yet"}
-	got := channelCreateError(apiErr)
+	got := channelCreateError(apiErr, client.ChannelTypeDiscord)
 	if !strings.Contains(got.Error(), "coming soon") {
 		t.Errorf("expected friendly message, got %v", got)
 	}
@@ -1055,7 +1060,7 @@ func TestChannelCreateError(t *testing.T) {
 		t.Error("friendly error must still wrap the API error")
 	}
 
-	other := channelCreateError(&client.APIError{StatusCode: 500, Code: client.ErrorCodeInternalServer, Message: "boom"})
+	other := channelCreateError(&client.APIError{StatusCode: 500, Code: client.ErrorCodeInternalServer, Message: "boom"}, client.ChannelTypeSMS)
 	if !strings.HasPrefix(other.Error(), "failed to create channel") {
 		t.Errorf("other errors keep the generic prefix, got %v", other)
 	}

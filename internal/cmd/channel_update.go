@@ -46,6 +46,7 @@ type channelUpdateFlags struct {
 
 	// Type-specific: sms
 	phoneNumber *string
+	smsConsent  bool
 
 	// YAML file input
 	fromFile string
@@ -109,6 +110,11 @@ Examples:
     --method PUT \
     --headers '{"Authorization":"Bearer {token}"}'
 
+  # Change an SMS channel's phone number (the new number's owner must consent;
+  # in a terminal the CLI shows the terms and asks, in scripts pass --sms-consent)
+  stackeye channel update 550e8400-e29b-41d4-a716-446655440000 \
+    --phone-number {new-phone-e164} --sms-consent
+
   # Update PagerDuty severity
   stackeye channel update 550e8400-e29b-41d4-a716-446655440000 --severity warning
 
@@ -133,6 +139,7 @@ Examples:
 	cmd.Flags().StringVar(stringPtrVar(&flags.routingKey), "routing-key", "", "routing key (for pagerduty type)")
 	cmd.Flags().StringVar(stringPtrVar(&flags.severity), "severity", "", "severity level (for pagerduty type)")
 	cmd.Flags().StringVar(stringPtrVar(&flags.phoneNumber), "phone-number", "", "phone number in E.164 format (for sms type)")
+	cmd.Flags().BoolVar(&flags.smsConsent, "sms-consent", false, "confirm the owner of the new phone number agreed to the SMS consent terms (required when an sms channel's number changes and you are not prompted)")
 
 	// File input
 	cmd.Flags().StringVar(&flags.fromFile, "from-file", "", "update channel from YAML file")
@@ -164,7 +171,7 @@ func runChannelUpdate(cmd *cobra.Command, idArg string, flags *channelUpdateFlag
 
 	// Handle --from-file if provided
 	if flags.fromFile != "" {
-		return runChannelUpdateFromFile(cmd.Context(), apiClient, channelID, flags.fromFile)
+		return runChannelUpdateFromFile(cmd.Context(), apiClient, channelID, flags.fromFile, flags.smsConsent)
 	}
 
 	// Build request from flags
@@ -177,9 +184,10 @@ func runChannelUpdate(cmd *cobra.Command, idArg string, flags *channelUpdateFlag
 	ctx, cancel := context.WithTimeout(cmd.Context(), channelUpdateTimeout)
 	defer cancel()
 
-	channel, err := client.UpdateChannel(ctx, apiClient, channelID, req)
+	channel, err := client.UpdateChannel(smsWriteContext(ctx, req.SMSConsent), apiClient, channelID, req)
 	if err != nil {
-		return fmt.Errorf("failed to update channel: %w", err)
+		// --phone-number is accepted only for sms channels.
+		return channelUpdateError(err, cmd.Flags().Changed("phone-number"))
 	}
 
 	// Print the updated channel using the configured output format
@@ -225,6 +233,13 @@ func buildChannelUpdateRequest(cmd *cobra.Command, flags *channelUpdateFlags, ap
 		}
 		req.Config = config
 		hasUpdates = true
+
+		// A new SMS number needs explicit consent (stackeye-7104).
+		if err := applySMSConsentForUpdate(req, currentChannel, flags.smsConsent); err != nil {
+			return nil, err
+		}
+	} else {
+		noteUnusedSMSConsent(flags.smsConsent)
 	}
 
 	// Require at least one update flag
@@ -496,8 +511,19 @@ func buildUpdatedSMSConfig(cmd *cobra.Command, flags *channelUpdateFlags, channe
 	return buildSMSConfig(current.PhoneNumber)
 }
 
+// channelUpdateError explains the API's "SMS not available" answers for an sms
+// config change (stackeye-7104) and wraps every other failure unchanged.
+func channelUpdateError(err error, smsConfigChange bool) error {
+	if smsConfigChange {
+		if e := smsNotAvailableError(err); e != nil {
+			return e
+		}
+	}
+	return fmt.Errorf("failed to update channel: %w", err)
+}
+
 // runChannelUpdateFromFile executes channel update from a YAML file.
-func runChannelUpdateFromFile(ctx context.Context, apiClient *client.Client, channelID uuid.UUID, filePath string) error {
+func runChannelUpdateFromFile(ctx context.Context, apiClient *client.Client, channelID uuid.UUID, filePath string, smsConsent bool) error {
 	data, err := os.ReadFile(filePath)
 	if err != nil {
 		return fmt.Errorf("failed to read file %q: %w", filePath, err)
@@ -510,6 +536,7 @@ func runChannelUpdateFromFile(ctx context.Context, apiClient *client.Client, cha
 
 	req := &client.UpdateChannelRequest{}
 	hasUpdates := false
+	isSMS := false
 
 	// Apply name if provided
 	if cfg.Name != nil {
@@ -536,12 +563,20 @@ func runChannelUpdateFromFile(ctx context.Context, apiClient *client.Client, cha
 			return fmt.Errorf("failed to get current channel: %w", err)
 		}
 
+		isSMS = channel.Type == client.ChannelTypeSMS
 		config, err := buildConfigFromUpdateYAML(channel, cfg.Config)
 		if err != nil {
 			return err
 		}
 		req.Config = config
 		hasUpdates = true
+
+		// A new SMS number needs explicit consent (stackeye-7104).
+		if err := applySMSConsentForUpdate(req, channel, smsConsent); err != nil {
+			return err
+		}
+	} else {
+		noteUnusedSMSConsent(smsConsent)
 	}
 
 	if !hasUpdates {
@@ -552,9 +587,9 @@ func runChannelUpdateFromFile(ctx context.Context, apiClient *client.Client, cha
 	reqCtx, cancel := context.WithTimeout(ctx, channelUpdateTimeout)
 	defer cancel()
 
-	channel, err := client.UpdateChannel(reqCtx, apiClient, channelID, req)
+	channel, err := client.UpdateChannel(smsWriteContext(reqCtx, req.SMSConsent), apiClient, channelID, req)
 	if err != nil {
-		return fmt.Errorf("failed to update channel: %w", err)
+		return channelUpdateError(err, isSMS)
 	}
 
 	return output.Print(channel)

@@ -6,8 +6,14 @@
 #
 # Note: SMS notifications require a paid plan with SMS credits.
 #
+# Consent: the owner of the number must agree to receive SMS alerts. In a
+# terminal the CLI shows the consent terms and asks. In scripts or CI, pass
+# --sms-consent to confirm the owner agreed (see `stackeye channel create --help`
+# for the exact terms). The number then gets one confirmation SMS and receives
+# no alerts until it replies YES.
+#
 # Usage:
-#   stackeye channel create --from-file sms.yaml
+#   stackeye channel create --from-file sms.yaml --sms-consent
 
 # Human-readable name for the channel
 name: "Emergency SMS"

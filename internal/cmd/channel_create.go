@@ -47,6 +47,7 @@ type channelCreateFlags struct {
 
 	// Type-specific: sms
 	phoneNumber string
+	smsConsent  bool
 
 	// Optional
 	enabled  bool
@@ -100,9 +101,21 @@ Supported Channel Types:
               Requires: --url (optional: --method, --headers)
   pagerduty   Create incidents in PagerDuty
               Requires: --routing-key (optional: --severity)
+  sms         Send SMS alerts to a US or Canada (+1) phone number
+              Requires: --phone-number, and the owner's consent (see below)
+              If SMS is not available yet on your account, the API refuses it
+
+SMS consent:
+  An sms channel needs the consent of the phone number's owner. In a terminal
+  the CLI shows the consent terms and asks. In scripts, CI or with --no-input,
+  pass --sms-consent to confirm the owner agreed to:
+
+    ` + smsConsentText + `
+
+  Neither --yes nor --no-input gives consent.
 
 Coming soon (not available yet, the API refuses to create these):
-  discord, teams, sms
+  discord, teams
 
 Examples:
   # Create an email channel
@@ -122,6 +135,10 @@ Examples:
   stackeye channel create --name "On-Call" --type pagerduty \
     --routing-key {pagerduty-routing-key} --severity critical
 
+  # Create an SMS channel (the number's owner agreed to the consent terms)
+  stackeye channel create --name "On-call SMS" --type sms \
+    --phone-number {phone-e164} --sms-consent
+
   # Create a channel from YAML file
   stackeye channel create --from-file channel.yaml
 
@@ -134,7 +151,7 @@ Examples:
 
 	// Required flags (unless using --from-file)
 	cmd.Flags().StringVar(&flags.name, "name", "", "channel name")
-	cmd.Flags().StringVar(&flags.channelType, "type", "", "channel type: email, slack, webhook, pagerduty (discord, teams and sms are coming soon)")
+	cmd.Flags().StringVar(&flags.channelType, "type", "", "channel type: email, slack, webhook, pagerduty, sms (discord and teams are coming soon)")
 
 	// Type-specific flags
 	cmd.Flags().StringVar(&flags.email, "email", "", "email address (for email type)")
@@ -144,7 +161,8 @@ Examples:
 	cmd.Flags().StringVar(&flags.headers, "headers", "", "HTTP headers as JSON object (for webhook type)")
 	cmd.Flags().StringVar(&flags.routingKey, "routing-key", "", "routing key (for pagerduty type)")
 	cmd.Flags().StringVar(&flags.severity, "severity", "critical", "severity level: critical, error, warning, info (for pagerduty type)")
-	cmd.Flags().StringVar(&flags.phoneNumber, "phone-number", "", "phone number in E.164 format (sms is coming soon)")
+	cmd.Flags().StringVar(&flags.phoneNumber, "phone-number", "", "phone number in E.164 format, US or Canada +1 (for sms type)")
+	cmd.Flags().BoolVar(&flags.smsConsent, "sms-consent", false, smsConsentFlagUsage)
 
 	// Optional flags
 	cmd.Flags().BoolVar(&flags.enabled, "enabled", true, "whether the channel is enabled")
@@ -172,13 +190,23 @@ func runChannelCreate(ctx context.Context, flags *channelCreateFlags) error {
 		}
 	}
 
-	// Dry-run check: after validation/request building, before API calls
+	// Dry-run check: after validation/request building, before API calls.
+	// Dry-run never prompts for SMS consent; it reports how consent would be given.
 	if GetDryRun() {
-		dryrun.PrintAction("create", "channel",
-			"Name", req.Name,
-			"Type", string(req.Type),
-		)
+		if req.Type != client.ChannelTypeSMS && flags.smsConsent {
+			return fmt.Errorf("--sms-consent applies only to sms channels")
+		}
+		details := []string{"Name", req.Name, "Type", string(req.Type)}
+		if req.Type == client.ChannelTypeSMS {
+			details = append(details, "SMS consent", smsConsentDryRunNote(flags.smsConsent))
+		}
+		dryrun.PrintAction("create", "channel", details...)
 		return nil
+	}
+
+	// SMS needs explicit consent from the number's owner (stackeye-7104).
+	if err := applySMSConsentForCreate(req, flags.smsConsent); err != nil {
+		return err
 	}
 
 	// Get authenticated API client
@@ -191,9 +219,9 @@ func runChannelCreate(ctx context.Context, flags *channelCreateFlags) error {
 	reqCtx, cancel := context.WithTimeout(ctx, channelCreateTimeout)
 	defer cancel()
 
-	channel, err := client.CreateChannel(reqCtx, apiClient, req)
+	channel, err := client.CreateChannel(smsWriteContext(reqCtx, req.SMSConsent), apiClient, req)
 	if err != nil {
-		return channelCreateError(err)
+		return channelCreateError(err, req.Type)
 	}
 
 	// Print the created channel using the configured output format
@@ -284,13 +312,14 @@ func buildRequestFromYAML(filePath string) (*client.CreateChannelRequest, error)
 
 // comingSoonChannelTypes are channel types the API implements but does not offer
 // yet: creating one returns 400 channel_type_not_available (stackeye-6825).
+// sms is not listed: the server decides whether SMS is available (stackeye-7104),
+// and channelCreateError explains its refusal.
 // They stay valid for validateChannelType so that listing and filtering existing
 // channels keeps working; only creation is refused. Remove a type here once the
 // API makes it generally available.
 var comingSoonChannelTypes = map[client.ChannelType]bool{
 	client.ChannelTypeDiscord: true,
 	client.ChannelTypeTeams:   true,
-	client.ChannelTypeSMS:     true,
 }
 
 // refuseNotAvailableChannelType refuses a coming-soon channel type locally, so
@@ -303,10 +332,16 @@ func refuseNotAvailableChannelType(t client.ChannelType) error {
 }
 
 // channelCreateError turns the API's channel_type_not_available response into a
-// friendly message and wraps every other failure unchanged.
-func channelCreateError(err error) error {
+// friendly message and wraps every other failure unchanged. For sms, the API's
+// "not available" answers become smsNotAvailableMessage (stackeye-7104).
+func channelCreateError(err error, t client.ChannelType) error {
+	if t == client.ChannelTypeSMS {
+		if e := smsNotAvailableError(err); e != nil {
+			return e
+		}
+	}
 	if client.IsChannelTypeNotAvailable(err) || client.GetErrorCode(err) == client.ErrorCodeChannelTypeNotAvailable {
-		return fmt.Errorf("this channel type is coming soon and not available yet; use one of: email, slack, webhook, pagerduty: %w", err)
+		return &friendlyAPIError{msg: "this channel type is coming soon and not available yet; use one of: email, slack, webhook, pagerduty", apiErr: err}
 	}
 	return fmt.Errorf("failed to create channel: %w", err)
 }
