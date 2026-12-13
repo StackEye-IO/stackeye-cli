@@ -96,6 +96,15 @@ func SetErrWriter(w io.Writer) {
 	formatter = NewErrorFormatterWithColorManager(sdkoutput.NewColorManager(sdkoutput.ColorNever), w)
 }
 
+// UserFacingError is an error that carries the exact message to show the user.
+// HandleError prints UserMessage() instead of its generic API text, so a
+// command can explain an API refusal in its own words. The error may still wrap
+// the API error: the exit code then follows that API error.
+type UserFacingError interface {
+	error
+	UserMessage() string
+}
+
 // HandleError processes an error, prints a user-friendly message to stderr,
 // and returns the appropriate exit code.
 //
@@ -116,6 +125,17 @@ func HandleError(err error) int {
 	if debug {
 		fmt.Fprintf(errWriter, "[debug] Error type: %T\n", err)
 		fmt.Fprintf(errWriter, "[debug] Error message: %s\n", err.Error())
+	}
+
+	// A command's own message wins over the generic API text.
+	var userErr UserFacingError
+	if errors.As(err, &userErr) {
+		formatter.PrintError(userErr.UserMessage())
+		if apiErr := client.IsAPIError(err); apiErr != nil {
+			formatter.PrintRequestID(apiErr.RequestID)
+			return apiErrorExitCode(apiErr)
+		}
+		return ExitError
 	}
 
 	// Check for API errors first (most specific)
@@ -211,6 +231,29 @@ func handleAPIError(apiErr *client.APIError) int {
 		msg := GetUserFriendlyMessage(string(apiErr.Code), apiErr.Message)
 		formatter.PrintError(msg)
 		formatter.PrintRequestID(apiErr.RequestID)
+		return ExitError
+	}
+}
+
+// apiErrorExitCode is the exit code handleAPIError returns for apiErr, without
+// printing anything. Keep the two in step.
+func apiErrorExitCode(apiErr *client.APIError) int {
+	switch {
+	case apiErr.IsUnauthorized():
+		return ExitAuth
+	case apiErr.IsPlanLimitExceeded():
+		return ExitPlanLimit
+	case apiErr.IsForbidden():
+		return ExitForbidden
+	case apiErr.IsNotFound():
+		return ExitNotFound
+	case apiErr.IsRateLimited():
+		return ExitRateLimited
+	case apiErr.IsValidationError():
+		return ExitMisuse
+	case apiErr.IsServerError():
+		return ExitServerError
+	default:
 		return ExitError
 	}
 }

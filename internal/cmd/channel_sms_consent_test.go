@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	clierrors "github.com/StackEye-IO/stackeye-cli/internal/errors"
 	cliinteractive "github.com/StackEye-IO/stackeye-cli/internal/interactive"
 	"github.com/StackEye-IO/stackeye-go-sdk/client"
 	"github.com/google/uuid"
@@ -410,11 +411,12 @@ func apiErrorServer(t *testing.T, existing map[string]any, status int, code stri
 // available" answers become one clear message with no raw server text.
 func TestRunChannelCreate_SMSNotAvailableFromAPI(t *testing.T) {
 	cases := map[string]struct {
-		status int
-		code   string
+		status   int
+		code     string
+		wantExit int
 	}{
-		"not GA (400 channel_type_not_available)": {http.StatusBadRequest, "channel_type_not_available"},
-		"no sender (503 sms_unavailable)":         {http.StatusServiceUnavailable, "sms_unavailable"},
+		"not GA (400 channel_type_not_available)": {http.StatusBadRequest, "channel_type_not_available", clierrors.ExitMisuse},
+		"no sender (503 sms_unavailable)":         {http.StatusServiceUnavailable, "sms_unavailable", clierrors.ExitServerError},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -432,7 +434,29 @@ func TestRunChannelCreate_SMSNotAvailableFromAPI(t *testing.T) {
 			if string(client.GetErrorCode(err)) != tc.code {
 				t.Errorf("error must still unwrap to the API code %q, got %q", tc.code, client.GetErrorCode(err))
 			}
+			// What the user actually sees: the top-level handler's output.
+			assertPrintedSMSNotAvailable(t, err, tc.code, tc.wantExit)
 		})
+	}
+}
+
+// assertPrintedSMSNotAvailable runs err through the top-level error handler and
+// checks the printed message, the absence of raw server text and the exit code.
+func assertPrintedSMSNotAvailable(t *testing.T, err error, code string, wantExit int) {
+	t.Helper()
+	var buf bytes.Buffer
+	clierrors.SetErrWriter(&buf)
+	t.Cleanup(func() { clierrors.SetErrWriter(os.Stderr) })
+	exit := clierrors.HandleError(err)
+	out := buf.String()
+	if !strings.Contains(out, smsNotAvailableMessage) {
+		t.Errorf("printed output must contain %q, got %q", smsNotAvailableMessage, out)
+	}
+	if strings.Contains(out, "raw server text") || strings.Contains(out, "Invalid request") || strings.Contains(out, "Server error occurred") {
+		t.Errorf("printed output must not show the raw or generic API error, got %q", out)
+	}
+	if exit != wantExit {
+		t.Errorf("exit code = %d, want %d (from the %s API error)", exit, wantExit, code)
 	}
 }
 
@@ -452,21 +476,44 @@ func TestChannelUpdate_SMSNotAvailableFromAPI(t *testing.T) {
 	existing := channelJSON(id, "sms", `{"phone_number":"+15550100000"}`)
 	stubSMSConsentPrompt(t, false, false, nil)
 
-	apiErrorServer(t, existing, http.StatusBadRequest, "channel_type_not_available")
-	if err := runUpdate(t, id.String(), "--phone-number", "+15550100001", "--sms-consent"); err == nil || err.Error() != smsNotAvailableMessage {
-		t.Fatalf("flags: expected %q, got %v", smsNotAvailableMessage, err)
+	writes := apiErrorServer(t, existing, http.StatusBadRequest, "channel_type_not_available")
+	err := runUpdate(t, id.String(), "--phone-number", "+15550100001", "--sms-consent")
+	if err == nil || err.Error() != smsNotAvailableMessage || *writes != 1 {
+		t.Fatalf("flags: expected %q after one PUT, got %v (writes=%d)", smsNotAvailableMessage, err, *writes)
 	}
+	if client.GetErrorCode(err) != client.ErrorCodeChannelTypeNotAvailable {
+		t.Errorf("flags: error must unwrap to the API code, got %q", client.GetErrorCode(err))
+	}
+	assertPrintedSMSNotAvailable(t, err, "channel_type_not_available", clierrors.ExitMisuse)
 
-	apiErrorServer(t, existing, http.StatusServiceUnavailable, "sms_unavailable")
+	writes = apiErrorServer(t, existing, http.StatusServiceUnavailable, "sms_unavailable")
 	path := writeTestYAML(t, "config:\n  phone_number: \"+15550100001\"\n")
-	if err := runUpdate(t, id.String(), "--from-file", path, "--sms-consent"); err == nil || err.Error() != smsNotAvailableMessage {
-		t.Fatalf("from-file: expected %q, got %v", smsNotAvailableMessage, err)
+	err = runUpdate(t, id.String(), "--from-file", path, "--sms-consent")
+	if err == nil || err.Error() != smsNotAvailableMessage || *writes != 1 {
+		t.Fatalf("from-file: expected %q after one PUT, got %v (writes=%d)", smsNotAvailableMessage, err, *writes)
 	}
+	if string(client.GetErrorCode(err)) != "sms_unavailable" {
+		t.Errorf("from-file: error must unwrap to the API code, got %q", client.GetErrorCode(err))
+	}
+	assertPrintedSMSNotAvailable(t, err, "sms_unavailable", clierrors.ExitServerError)
 }
 
 func TestChannelCreateError_NonSMSKeepsComingSoon(t *testing.T) {
 	err := channelCreateError(&client.APIError{StatusCode: 400, Code: client.ErrorCodeChannelTypeNotAvailable, Message: "x"}, client.ChannelTypeTeams)
 	if err.Error() == smsNotAvailableMessage || !strings.Contains(err.Error(), "coming soon") {
 		t.Fatalf("non-sms types keep the coming-soon message, got %v", err)
+	}
+}
+
+// The wizard maps errors through channelCreateError with the request type.
+func TestChannelCreateError_SMSNotAvailable(t *testing.T) {
+	for _, apiErr := range []*client.APIError{
+		{StatusCode: 400, Code: client.ErrorCodeChannelTypeNotAvailable, Message: "raw server text"},
+		{StatusCode: 503, Code: "sms_unavailable", Message: "raw server text"},
+	} {
+		err := channelCreateError(apiErr, client.ChannelTypeSMS)
+		if err.Error() != smsNotAvailableMessage {
+			t.Errorf("%s: got %q", apiErr.Code, err)
+		}
 	}
 }

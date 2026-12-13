@@ -160,20 +160,25 @@ const smsNotAvailableMessage = "SMS is not available yet on this StackEye accoun
 // smsUnavailableCode is the API's 503 code when SMS sending is not set up.
 const smsUnavailableCode client.ErrorCode = "sms_unavailable"
 
-// errSMSNotAvailable prints only the friendly message but still unwraps to the
-// API error, so callers can inspect the code.
-type errSMSNotAvailable struct{ apiErr error }
+// friendlyAPIError shows msg instead of the API's generic text, both from
+// Error() and at the top-level error handler (clierrors.UserFacingError), and
+// still unwraps to the API error so its code and exit code are kept.
+type friendlyAPIError struct {
+	msg    string
+	apiErr error
+}
 
-func (e *errSMSNotAvailable) Error() string { return smsNotAvailableMessage }
-func (e *errSMSNotAvailable) Unwrap() error { return e.apiErr }
+func (e *friendlyAPIError) Error() string       { return e.msg }
+func (e *friendlyAPIError) UserMessage() string { return e.msg }
+func (e *friendlyAPIError) Unwrap() error       { return e.apiErr }
 
-// smsNotAvailableError returns errSMSNotAvailable when err is the API saying
+// smsNotAvailableError returns a friendlyAPIError with smsNotAvailableMessage when err is the API saying
 // SMS is not available: 400 channel_type_not_available (SMS not GA yet) or
 // 503 sms_unavailable (no SMS sender wired). Otherwise it returns nil.
 func smsNotAvailableError(err error) error {
 	code := client.GetErrorCode(err)
 	if client.IsChannelTypeNotAvailable(err) || code == client.ErrorCodeChannelTypeNotAvailable || code == smsUnavailableCode {
-		return &errSMSNotAvailable{apiErr: err}
+		return &friendlyAPIError{msg: smsNotAvailableMessage, apiErr: err}
 	}
 	return nil
 }

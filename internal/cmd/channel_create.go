@@ -333,7 +333,7 @@ func refuseNotAvailableChannelType(t client.ChannelType) error {
 
 // channelCreateError turns the API's channel_type_not_available response into a
 // friendly message and wraps every other failure unchanged. For sms, the API's
-// "not available" answers become errSMSNotAvailable (stackeye-7104).
+// "not available" answers become smsNotAvailableMessage (stackeye-7104).
 func channelCreateError(err error, t client.ChannelType) error {
 	if t == client.ChannelTypeSMS {
 		if e := smsNotAvailableError(err); e != nil {
@@ -341,7 +341,7 @@ func channelCreateError(err error, t client.ChannelType) error {
 		}
 	}
 	if client.IsChannelTypeNotAvailable(err) || client.GetErrorCode(err) == client.ErrorCodeChannelTypeNotAvailable {
-		return fmt.Errorf("this channel type is coming soon and not available yet; use one of: email, slack, webhook, pagerduty: %w", err)
+		return &friendlyAPIError{msg: "this channel type is coming soon and not available yet; use one of: email, slack, webhook, pagerduty, sms", apiErr: err}
 	}
 	return fmt.Errorf("failed to create channel: %w", err)
 }

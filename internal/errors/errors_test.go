@@ -560,3 +560,55 @@ func TestHandleError_HTTPStatusInErrorMessage(t *testing.T) {
 		t.Errorf("Expected 'Authentication failed' in output, got: %s", output)
 	}
 }
+
+// userFacing is a UserFacingError that wraps an optional cause.
+type userFacing struct {
+	msg   string
+	cause error
+}
+
+func (u *userFacing) Error() string       { return u.msg }
+func (u *userFacing) UserMessage() string { return u.msg }
+func (u *userFacing) Unwrap() error       { return u.cause }
+
+func TestHandleError_UserFacingWinsOverAPIText(t *testing.T) {
+	buf := setupTest()
+	apiErr := &client.APIError{StatusCode: 503, Code: "sms_unavailable", Message: "raw server text", RequestID: "req-1"}
+	code := HandleError(fmt.Errorf("outer: %w", &userFacing{msg: "friendly text", cause: apiErr}))
+	out := buf.String()
+	if !bytes.Contains([]byte(out), []byte("friendly text")) {
+		t.Errorf("expected the user message, got %q", out)
+	}
+	if bytes.Contains([]byte(out), []byte("raw server text")) || bytes.Contains([]byte(out), []byte("Server error occurred")) {
+		t.Errorf("generic API text must not be printed, got %q", out)
+	}
+	if code != ExitServerError {
+		t.Errorf("exit code = %d, want %d from the wrapped API error", code, ExitServerError)
+	}
+}
+
+func TestHandleError_UserFacingWithoutAPIError(t *testing.T) {
+	setupTest()
+	if code := HandleError(&userFacing{msg: "plain"}); code != ExitError {
+		t.Errorf("exit code = %d, want %d", code, ExitError)
+	}
+}
+
+// apiErrorExitCode must agree with handleAPIError for every class.
+func TestAPIErrorExitCode_MatchesHandleAPIError(t *testing.T) {
+	for _, e := range []*client.APIError{
+		{StatusCode: 401, Code: client.ErrorCodeUnauthorized},
+		{StatusCode: 403, Code: client.ErrorCodePlanLimitExceed},
+		{StatusCode: 403, Code: client.ErrorCodeForbidden},
+		{StatusCode: 404, Code: client.ErrorCodeNotFound},
+		{StatusCode: 429, Code: client.ErrorCodeRateLimited},
+		{StatusCode: 400, Code: client.ErrorCodeChannelTypeNotAvailable},
+		{StatusCode: 503, Code: "sms_unavailable"},
+		{StatusCode: 418, Code: "teapot"},
+	} {
+		setupTest()
+		if got, want := apiErrorExitCode(e), handleAPIError(e); got != want {
+			t.Errorf("%d %s: apiErrorExitCode=%d, handleAPIError=%d", e.StatusCode, e.Code, got, want)
+		}
+	}
+}
