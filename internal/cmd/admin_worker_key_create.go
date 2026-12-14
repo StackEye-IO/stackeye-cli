@@ -93,7 +93,7 @@ func runAdminWorkerKeyCreate(ctx context.Context) error {
 	reqCtx, cancel := context.WithTimeout(ctx, adminWorkerKeyCreateTimeout)
 	defer cancel()
 
-	response, err := admin.CreateWorkerKey(reqCtx, apiClient, req)
+	response, err := admin.CreateWorkerKey(reqCtx, apiClient, req) //nolint:staticcheck // SA1019: still served by the API; move to CreateM2MKey in stackeye-7201
 	if err != nil {
 		return fmt.Errorf("failed to create worker key: %w", err)
 	}
