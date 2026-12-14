@@ -4,6 +4,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/StackEye-IO/stackeye-cli/internal/api"
@@ -75,10 +76,18 @@ Examples:
 
 // runAdminWorkerKeyCreate executes the worker-key create command logic.
 func runAdminWorkerKeyCreate(ctx context.Context) error {
-	// Dry-run check: after flag parsing (cobra validates required flags), before API calls
+	// cobra's MarkFlagRequired only checks that --region was passed, so
+	// --region="" still reaches here. Reject it before the dry-run and the API
+	// call: an empty region would mint a GLOBAL key (stackeye-7201).
+	region, err := validateWorkerKeyRegion(workerKeyCreateRegion)
+	if err != nil {
+		return err
+	}
+
+	// Dry-run check: after flag validation, before API calls
 	if GetDryRun() {
 		dryrun.PrintAction("create", "worker key",
-			"Region", workerKeyCreateRegion,
+			"Region", region,
 			"Key type", "m2m",
 		)
 		return nil
@@ -90,7 +99,7 @@ func runAdminWorkerKeyCreate(ctx context.Context) error {
 		return fmt.Errorf("failed to initialize API client: %w", err)
 	}
 
-	response, err := createWorkerKey(ctx, apiClient, workerKeyCreateRegion)
+	response, err := createWorkerKey(ctx, apiClient, region)
 	if err != nil {
 		return err
 	}
@@ -113,6 +122,14 @@ func runAdminWorkerKeyCreate(ctx context.Context) error {
 // admin.CreateWorkerKey endpoint is retired (the API answers 410 Gone) and
 // deprecated in the SDK in favour of admin.CreateM2MKey (stackeye-7201).
 func createWorkerKey(ctx context.Context, apiClient *client.Client, region string) (*admin.CreateM2MKeyResponse, error) {
+	// CreateM2MKeyRequest.Region is omitempty, and the API reads a missing
+	// region as a global key valid in every region. A worker key is always
+	// regional, so never send a blank region.
+	region, err := validateWorkerKeyRegion(region)
+	if err != nil {
+		return nil, err
+	}
+
 	reqCtx, cancel := context.WithTimeout(ctx, adminWorkerKeyCreateTimeout)
 	defer cancel()
 
@@ -121,6 +138,16 @@ func createWorkerKey(ctx context.Context, apiClient *client.Client, region strin
 		return nil, fmt.Errorf("failed to create worker key: %w", err)
 	}
 	return response, nil
+}
+
+// validateWorkerKeyRegion trims the region and rejects a blank one. Global M2M
+// keys are made with 'stackeye admin m2m-key create --global', never here.
+func validateWorkerKeyRegion(region string) (string, error) {
+	region = strings.TrimSpace(region)
+	if region == "" {
+		return "", fmt.Errorf("--region must not be empty: worker keys are regional (use 'stackeye admin m2m-key create --global' for a global key)")
+	}
+	return region, nil
 }
 
 // printWorkerKeyCreated formats and prints the created worker key in a human-friendly format.

@@ -175,6 +175,78 @@ func TestCreateWorkerKey_UsesM2MKeyEndpoint(t *testing.T) {
 	}
 }
 
+// TestNewAdminWorkerKeyCreateCmd_RejectsBlankRegion verifies that an empty or
+// whitespace-only --region fails before the dry-run and the API call. cobra's
+// MarkFlagRequired only checks that the flag was passed, and a blank region
+// would otherwise mint a global M2M key (stackeye-7201).
+func TestNewAdminWorkerKeyCreateCmd_RejectsBlankRegion(t *testing.T) {
+	for _, arg := range []string{"--region=", "--region=   "} {
+		t.Run(arg, func(t *testing.T) {
+			cmd := NewAdminWorkerKeyCreateCmd()
+			cmd.SetArgs([]string{arg})
+			cmd.SilenceUsage = true
+			cmd.SilenceErrors = true
+
+			err := cmd.Execute()
+			if err == nil {
+				t.Fatal("expected an error for a blank --region")
+			}
+			// The validation error, not an API-client error, proves the
+			// command stopped before api.GetClient and any request.
+			if !strings.Contains(err.Error(), "--region must not be empty") {
+				t.Errorf("expected blank-region validation error, got %v", err)
+			}
+		})
+	}
+}
+
+// TestCreateWorkerKey_RejectsBlankRegion verifies that createWorkerKey never
+// sends a request with a blank region, whose omitempty body ({}) the API would
+// read as a global key.
+func TestCreateWorkerKey_RejectsBlankRegion(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer server.Close()
+
+	c := client.New("test-api-key", server.URL, client.WithHTTPClient(server.Client()))
+
+	for _, region := range []string{"", "  \t"} {
+		if _, err := createWorkerKey(context.Background(), c, region); err == nil {
+			t.Errorf("expected an error for region %q", region)
+		}
+	}
+	if requests != 0 {
+		t.Errorf("expected no request for a blank region, got %d", requests)
+	}
+}
+
+// TestCreateWorkerKey_TrimsRegion verifies that surrounding whitespace is not
+// sent to the API.
+func TestCreateWorkerKey_TrimsRegion(t *testing.T) {
+	var gotBody map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
+			t.Errorf("decode request body: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"status":"success","data":{"id":"550e8400-e29b-41d4-a716-446655440000","region":"fra1","key_prefix":"se_m2m_fra1","key_type":"m2m","key":"se_m2m_fra1_plaintext","is_active":true,"created_at":"2026-12-14T10:00:00Z"}}`))
+	}))
+	defer server.Close()
+
+	c := client.New("test-api-key", server.URL, client.WithHTTPClient(server.Client()))
+
+	if _, err := createWorkerKey(context.Background(), c, " fra1 "); err != nil {
+		t.Fatalf("createWorkerKey returned error: %v", err)
+	}
+	if gotBody["region"] != "fra1" {
+		t.Errorf("expected trimmed region fra1, got %v", gotBody["region"])
+	}
+}
+
 // TestCreateWorkerKey_PropagatesAPIError verifies that an API failure surfaces
 // as a worker-key creation error.
 func TestCreateWorkerKey_PropagatesAPIError(t *testing.T) {
