@@ -404,3 +404,26 @@ func mustMarshal(v any) json.RawMessage {
 	}
 	return data
 }
+
+func TestChannelTableFormatter_SMSStatus(t *testing.T) {
+	smsConfig, err := json.Marshal(client.SMSChannelConfig{PhoneNumber: "+15551234567"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending := "pending_confirmation"
+	empty := ""
+	f := NewChannelTableFormatter(sdkoutput.ColorNever, false)
+
+	row := f.FormatChannel(client.Channel{Type: client.ChannelTypeSMS, Config: smsConfig, SMSStatus: &pending})
+	assert.Equal(t, "+155***4567 (pending confirmation)", row.Target)
+
+	row = f.FormatChannel(client.Channel{Type: client.ChannelTypeSMS, Config: smsConfig})
+	assert.Equal(t, "+155***4567", row.Target)
+
+	row = f.FormatChannel(client.Channel{Type: client.ChannelTypeSMS, Config: smsConfig, SMSStatus: &empty})
+	assert.Equal(t, "+155***4567", row.Target)
+
+	// A non-SMS channel never shows an SMS state.
+	row = f.FormatChannel(client.Channel{Type: client.ChannelTypeEmail, Config: json.RawMessage(`{"address":"alice@example.com"}`), SMSStatus: &pending})
+	assert.Equal(t, "al***@example.com", row.Target)
+}
