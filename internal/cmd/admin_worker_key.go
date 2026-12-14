@@ -25,8 +25,8 @@ Examples:
   # Create a new worker key for NYC region
   stackeye admin worker-key create --region nyc3
 
-  # Create a worker key with a custom name
-  stackeye admin worker-key create --region lon1 --name "London Probe Primary"`,
+  # Output the new worker key as JSON
+  stackeye admin worker-key create --region lon1 -o json`,
 		Aliases: []string{"wk", "workerkey"},
 	}
 
