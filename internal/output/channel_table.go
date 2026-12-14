@@ -63,11 +63,22 @@ func (f *ChannelTableFormatter) formatChannel(c client.Channel) ChannelTableRow 
 		Status:  f.formatStatus(c.Enabled),
 		Name:    c.Name,
 		Type:    formatChannelType(c.Type),
-		Target:  extractChannelTarget(c.Type, c.Config),
+		Target:  withSMSStatus(extractChannelTarget(c.Type, c.Config), c),
 		Probes:  formatProbeCount(c.ProbeCount),
 		Created: formatCreatedTime(c.CreatedAt),
 		ID:      c.ID.String(),
 	}
+}
+
+// withSMSStatus appends the SMS confirmation state to an SMS channel's target,
+// e.g. "+123***7890 (pending confirmation)". Each SMS number must confirm by
+// replying YES before it receives alerts (stackeye-6876). Other channel types
+// and channels without an sms_status are returned unchanged.
+func withSMSStatus(target string, c client.Channel) string {
+	if c.Type != client.ChannelTypeSMS || c.SMSStatus == nil || *c.SMSStatus == "" {
+		return target
+	}
+	return target + " (" + strings.ReplaceAll(*c.SMSStatus, "_", " ") + ")"
 }
 
 // formatStatus applies color based on channel enabled state.
