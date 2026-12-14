@@ -9,6 +9,7 @@ import (
 	"github.com/StackEye-IO/stackeye-cli/internal/api"
 	"github.com/StackEye-IO/stackeye-cli/internal/dryrun"
 	"github.com/StackEye-IO/stackeye-cli/internal/output"
+	"github.com/StackEye-IO/stackeye-go-sdk/client"
 	"github.com/StackEye-IO/stackeye-go-sdk/client/admin"
 	"github.com/spf13/cobra"
 )
@@ -16,10 +17,16 @@ import (
 // adminWorkerKeyCreateTimeout is the maximum time to wait for the API response.
 const adminWorkerKeyCreateTimeout = 30 * time.Second
 
+// workerKeyCreateNameDeprecation is shown when --name is passed. The legacy
+// wk_* worker keys had a display name; the M2M keys that replaced them
+// (stackeye-7201) do not, so the value is accepted for compatibility and ignored.
+const workerKeyCreateNameDeprecation = "worker keys are now M2M keys, which have no display name; the value is ignored"
+
 // workerKeyCreateRegion is the region flag value.
 var workerKeyCreateRegion string
 
-// workerKeyCreateName is the optional name flag value.
+// workerKeyCreateName is the deprecated name flag value. It is accepted so
+// existing scripts keep working, and is never sent to the API.
 var workerKeyCreateName string
 
 // NewAdminWorkerKeyCreateCmd creates and returns the worker-key create command.
@@ -29,9 +36,12 @@ func NewAdminWorkerKeyCreateCmd() *cobra.Command {
 		Short: "Create a new worker key",
 		Long: `Create a new worker authentication key for a regional probe.
 
-This command creates a new worker key for authenticating regional probe
-workers with the central API server. The full key is only displayed once
-at creation time - store it securely as it cannot be retrieved later.
+This command creates a regional M2M (machine-to-machine) key for
+authenticating regional probe workers with the central API server. The
+legacy wk_* worker-key format is retired, so the key is minted with the same
+API as 'stackeye admin m2m-key create --region <region>'. The full key is only
+displayed once at creation time - store it securely as it cannot be
+retrieved later.
 
 Worker keys are assigned to a specific region and used by the probe
 controller in that region to authenticate API requests.
@@ -39,12 +49,11 @@ controller in that region to authenticate API requests.
 IMPORTANT: The key value shown in the output is sensitive and will only
 be displayed this one time. Copy it immediately and store it securely.
 
+The --name flag is deprecated and ignored: M2M keys have no display name.
+
 Examples:
   # Create a worker key for NYC region
   stackeye admin worker-key create --region nyc3
-
-  # Create a worker key with a custom name
-  stackeye admin worker-key create --region lon1 --name "London Probe Primary"
 
   # Output as JSON for scripting
   stackeye admin worker-key create --region fra1 -o json`,
@@ -57,8 +66,9 @@ Examples:
 	cmd.Flags().StringVarP(&workerKeyCreateRegion, "region", "r", "", "Region identifier for the worker key (required)")
 	_ = cmd.MarkFlagRequired("region")
 
-	// Add optional flags
-	cmd.Flags().StringVarP(&workerKeyCreateName, "name", "n", "", "Optional display name for the worker key")
+	// Deprecated flag, kept so existing invocations do not fail to parse.
+	cmd.Flags().StringVarP(&workerKeyCreateName, "name", "n", "", "Deprecated and ignored: M2M worker keys have no display name")
+	_ = cmd.Flags().MarkDeprecated("name", workerKeyCreateNameDeprecation)
 
 	return cmd
 }
@@ -67,13 +77,10 @@ Examples:
 func runAdminWorkerKeyCreate(ctx context.Context) error {
 	// Dry-run check: after flag parsing (cobra validates required flags), before API calls
 	if GetDryRun() {
-		details := []string{
+		dryrun.PrintAction("create", "worker key",
 			"Region", workerKeyCreateRegion,
-		}
-		if workerKeyCreateName != "" {
-			details = append(details, "Name", workerKeyCreateName)
-		}
-		dryrun.PrintAction("create", "worker key", details...)
+			"Key type", "m2m",
+		)
 		return nil
 	}
 
@@ -83,19 +90,9 @@ func runAdminWorkerKeyCreate(ctx context.Context) error {
 		return fmt.Errorf("failed to initialize API client: %w", err)
 	}
 
-	// Build request
-	req := admin.CreateWorkerKeyRequest{
-		Region: workerKeyCreateRegion,
-		Name:   workerKeyCreateName,
-	}
-
-	// Call SDK to create worker key with timeout
-	reqCtx, cancel := context.WithTimeout(ctx, adminWorkerKeyCreateTimeout)
-	defer cancel()
-
-	response, err := admin.CreateWorkerKey(reqCtx, apiClient, req) //nolint:staticcheck // SA1019: still served by the API; move to CreateM2MKey in stackeye-7201
+	response, err := createWorkerKey(ctx, apiClient, workerKeyCreateRegion)
 	if err != nil {
-		return fmt.Errorf("failed to create worker key: %w", err)
+		return err
 	}
 
 	// Check output format - use JSON/YAML if requested, otherwise pretty print
@@ -112,8 +109,22 @@ func runAdminWorkerKeyCreate(ctx context.Context) error {
 	return nil
 }
 
+// createWorkerKey mints a regional M2M key for a probe worker. The legacy
+// admin.CreateWorkerKey endpoint is retired (the API answers 410 Gone) and
+// deprecated in the SDK in favour of admin.CreateM2MKey (stackeye-7201).
+func createWorkerKey(ctx context.Context, apiClient *client.Client, region string) (*admin.CreateM2MKeyResponse, error) {
+	reqCtx, cancel := context.WithTimeout(ctx, adminWorkerKeyCreateTimeout)
+	defer cancel()
+
+	response, err := admin.CreateM2MKey(reqCtx, apiClient, admin.CreateM2MKeyRequest{Region: region})
+	if err != nil {
+		return nil, fmt.Errorf("failed to create worker key: %w", err)
+	}
+	return response, nil
+}
+
 // printWorkerKeyCreated formats and prints the created worker key in a human-friendly format.
-func printWorkerKeyCreated(response *admin.CreateWorkerKeyResponse) {
+func printWorkerKeyCreated(response *admin.CreateM2MKeyResponse) {
 	fmt.Println()
 	fmt.Println("╔════════════════════════════════════════════════════════════╗")
 	fmt.Println("║              WORKER KEY CREATED SUCCESSFULLY               ║")
@@ -152,8 +163,8 @@ func printWorkerKeyCreated(response *admin.CreateWorkerKeyResponse) {
 	fmt.Println()
 	fmt.Println("    WORKER_KEY=" + response.Data.Key)
 	fmt.Println()
-	fmt.Println("    Or in the Authorization header:")
-	fmt.Println("    Authorization: WorkerKey " + response.Data.Key)
+	fmt.Println("    Or in the X-Worker-Key header:")
+	fmt.Println("    X-Worker-Key: " + response.Data.Key)
 	fmt.Println()
 }
 
