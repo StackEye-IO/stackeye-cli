@@ -1,0 +1,62 @@
+# CodeQL code scanning, advanced setup (stackeye-7249). Replaces GitHub default setup.
+#
+# Owner decision 2026-12-15, verbatim: "Main + weekly only". CodeQL no longer scans pull requests: it runs on
+# every push to main, once a week, and on demand. The weekly slot is staggered per repo (04:00-08:00 UTC Mondays)
+# so the self-hosted-codeql pool does not take every repo at once.
+#
+# Runs only on our self-hosted ARC pool `self-hosted-codeql` (owner rule: no GitHub-hosted jobs). That pool sets
+# CODEQL_THREADS / CODEQL_RAM / GOMAXPROCS, the Go module proxy and CODEQL_EXTRACTOR_GO_BUILD_COMMAND (the Go
+# autobuild override), and links the cached CodeQL bundle into the tool cache: see StackEye-IO/stackeye-deploy
+# infrastructure/arc-runners/scale-set-codeql.values.yaml.
+#
+# Languages and categories match what default setup analysed, so existing alerts carry over (same
+# `/language:<lang>` category). Go uses build-mode autobuild like default setup (the analyze step runs the autobuilder, which
+# honours the pool's CODEQL_EXTRACTOR_GO_BUILD_COMMAND); the other languages need no build.
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: self-hosted-codeql
+    timeout-minutes: 60
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: actions
+            build-mode: none
+          - language: go
+            build-mode: autobuild
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: "/language:${{ matrix.language }}"
