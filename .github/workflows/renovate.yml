@@ -10,7 +10,7 @@
 #   * Node 24 (Renovate 45 needs >=24): the runner image's bundled Actions node24 (externals/node24);
 #     the image's system node is 22. Go and git come from the runner image too.
 # Token: installation tokens of the existing stackeye-agent GitHub App, minted per run from the App key
-# in Vault (existing role gha-stackeye-cli). PRs are authored by
+# in Vault (role gha-stackeye-cli-renovate, main + this workflow only). PRs are authored by
 # stackeye-agent[bot]. No new credential.
 name: Renovate
 
@@ -48,15 +48,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Owner decision 2026-12-15, verbatim: "Grant App key to cli CI (Recommended)". The existing role
-      # gha-stackeye-cli may read the stackeye-agent App key (SupportTools/cluster-services#264).
+      # Owner decisions 2026-12-15, verbatim: "Grant App key to cli CI (Recommended)" and "New main-only
+      # role (Recommended)". The stackeye-agent App key is readable ONLY by Vault role
+      # gha-stackeye-cli-renovate, which binds this repo, ref refs/heads/main, THIS workflow file on main
+      # and a self-hosted runner (SupportTools/cluster-services#264). A pull_request run cannot log in.
       - name: Read the stackeye-agent App credentials from Vault (keyless OIDC)
         uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
         with:
           url: https://vault.support.tools
           method: jwt
           path: github-actions
-          role: gha-stackeye-cli
+          role: gha-stackeye-cli-renovate
           jwtGithubAudience: https://github.com/StackEye-IO
           exportEnv: true
           secrets: |
