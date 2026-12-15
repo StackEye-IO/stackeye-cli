@@ -1,0 +1,94 @@
+# Dependency updates on OUR runners (stackeye-7253). Replaces Dependabot version updates, which GitHub
+# runs only on GitHub-hosted runners for a public repository like this one.
+# Owner decision 2026-12-15, verbatim: "Replace with our own job (Recommended)".
+#
+# Fetch tiers (no live internet fetch on the build path):
+#   * Renovate: pinned to an exact version with a committed package-lock.json (.github/renovate/),
+#     installed by `npm ci` through the in-cluster Verdaccio pull-through cache we run. npm checks every
+#     tarball against the lockfile's sha512 integrity. --ignore-scripts: no install script runs (the
+#     optional re2 binary is skipped; Renovate falls back to JS regex).
+#   * Node 24 (Renovate 45 needs >=24): the runner image's bundled Actions node24 (externals/node24);
+#     the image's system node is 22. Go and git come from the runner image too.
+# Token: the existing shared GITOPS_PAT, read from Vault with keyless OIDC through the existing role
+# gha-stackeye-cli (the same step ci.yml uses). No new credential.
+name: Renovate
+
+on:
+  schedule:
+    - cron: "30 6 * * 1"   # Mondays, like dependabot.yml's weekly/monday
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Renovate dryRun mode (empty = real run; 'full' = log what it would do)"
+        required: false
+        default: ""
+
+concurrency:
+  group: renovate
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  renovate:
+    name: Renovate
+    runs-on: self-hosted-linux-small
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      NPM_CONFIG_REGISTRY: http://verdaccio.npm-proxy.svc.a1-ops-prd.local/
+      RENOVATE_CONFIG_FILE: ${{ github.workspace }}/.github/renovate/config.js
+      RENOVATE_DRY_RUN: ${{ inputs.dry_run }}
+      LOG_LEVEL: info
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Fetch GITOPS_PAT from Vault (keyless OIDC)
+        uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
+        with:
+          url: https://vault.support.tools
+          method: jwt
+          path: github-actions
+          role: gha-stackeye-cli
+          jwtGithubAudience: https://github.com/StackEye-IO
+          exportEnv: true
+          secrets: |
+            secret/data/stackeye/ci/gitops-pat token | GITOPS_PAT
+
+      # go.mod replaces stackeye-go-sdk with ../stackeye-go-sdk. Renovate clones this repo to
+      # <baseDir>/repos/github/StackEye-IO/stackeye-cli, so the SDK must sit next to that clone for
+      # `go mod tidy` to work.
+      - name: Checkout SDK next to Renovate's clone
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: StackEye-IO/stackeye-go-sdk
+          token: ${{ env.GITOPS_PAT }}
+          path: .renovate-sdk
+
+      - name: Install pinned Renovate (npm ci via Verdaccio)
+        run: |
+          set -euo pipefail
+          NODE24="$(ls -d /home/runner/externals/node24*/bin | head -n1)"
+          [ -x "$NODE24/node" ] || { echo "::error::no node24 under /home/runner/externals (runner image changed?)"; exit 1; }
+          echo "$NODE24" >> "$GITHUB_PATH"
+          RENOVATE_BASE_DIR="$RUNNER_TEMP/renovate-base"
+          echo "RENOVATE_BASE_DIR=$RENOVATE_BASE_DIR" >> "$GITHUB_ENV"
+          export PATH="$NODE24:$PATH"
+          node --version
+          cd .github/renovate
+          npm ci --ignore-scripts --no-audit --no-fund
+          mkdir -p "$RENOVATE_BASE_DIR/repos/github/StackEye-IO"
+          mv "$GITHUB_WORKSPACE/.renovate-sdk" "$RENOVATE_BASE_DIR/repos/github/StackEye-IO/stackeye-go-sdk"
+
+      - name: Run Renovate
+        env:
+          RENOVATE_TOKEN: ${{ env.GITOPS_PAT }}
+        run: |
+          set -euo pipefail
+          [ -n "${RENOVATE_DRY_RUN}" ] || unset RENOVATE_DRY_RUN
+          go version
+          .github/renovate/node_modules/.bin/renovate

@@ -1,0 +1,8 @@
+{
+  "name": "stackeye-renovate-runner",
+  "private": true,
+  "description": "Pinned Renovate for the self-hosted dependency-update workflow (stackeye-7253). Installed with npm ci through the in-cluster Verdaccio mirror.",
+  "dependencies": {
+    "renovate": "45.38.0"
+  }
+}
