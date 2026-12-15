@@ -9,8 +9,9 @@
 #     optional re2 binary is skipped; Renovate falls back to JS regex).
 #   * Node 24 (Renovate 45 needs >=24): the runner image's bundled Actions node24 (externals/node24);
 #     the image's system node is 22. Go and git come from the runner image too.
-# Token: the existing shared GITOPS_PAT, read from Vault with keyless OIDC through the existing role
-# gha-stackeye-cli (the same step ci.yml uses). No new credential.
+# Token: installation tokens of the existing stackeye-agent GitHub App, minted per run from the App key
+# in Vault (role gha-stackeye-cli-renovate, main + this workflow only). PRs are authored by
+# stackeye-agent[bot]. No new credential.
 name: Renovate
 
 on:
@@ -47,17 +48,59 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Fetch GITOPS_PAT from Vault (keyless OIDC)
+      # Owner decision 2026-12-15, verbatim: "Grant App key to cli CI (Recommended)". The stackeye-agent
+      # App key is readable ONLY by Vault role gha-stackeye-cli-renovate, which binds this repo, ref
+      # refs/heads/main, THIS workflow file on main and a self-hosted runner (SupportTools/cluster-services
+      # vault/github-actions-oidc-stackeye-cli-renovate-setup.sh). A pull_request run cannot log in.
+      - name: Read the stackeye-agent App credentials from Vault (keyless OIDC)
         uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
         with:
           url: https://vault.support.tools
           method: jwt
           path: github-actions
-          role: gha-stackeye-cli
+          role: gha-stackeye-cli-renovate
           jwtGithubAudience: https://github.com/StackEye-IO
           exportEnv: true
           secrets: |
-            secret/data/stackeye/ci/gitops-pat token | GITOPS_PAT
+            secret/data/github/stackeye-agent-app app_id | APP_ID ;
+            secret/data/github/stackeye-agent-app installation_id | APP_INSTALLATION_ID ;
+            secret/data/github/stackeye-agent-app bot_user_id | APP_BOT_USER_ID ;
+            secret/data/github/stackeye-agent-app private_key | APP_PRIVATE_KEY
+
+      # Two installation tokens, each scoped to ONE repository and the least permissions:
+      #   RENOVATE_TOKEN  stackeye-cli:    contents, pull_requests, workflows write (github-actions updates
+      #                                    edit .github/workflows/*)
+      #   SDK_TOKEN       stackeye-go-sdk: contents read (for the ../stackeye-go-sdk replace)
+      # The key never leaves this step; tokens are masked and expire in 1 hour.
+      - name: Mint scoped installation tokens
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$RUNNER_TEMP/app.pem"
+          printf '%s\n' "$APP_PRIVATE_KEY" > "$key"
+          b64() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+          now=$(date +%s)
+          hdr=$(printf '{"alg":"RS256","typ":"JWT"}' | b64)
+          pl=$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' $((now - 60)) $((now + 540)) "$APP_ID" | b64)
+          sig=$(printf '%s.%s' "$hdr" "$pl" | openssl dgst -sha256 -sign "$key" -binary | b64)
+          rm -f "$key"
+          jwt="$hdr.$pl.$sig"
+          echo "::add-mask::$jwt"
+          mint() {
+            curl -fsS -X POST -H "Authorization: Bearer $jwt" -H 'Accept: application/vnd.github+json' \
+              "https://api.github.com/app/installations/${APP_INSTALLATION_ID}/access_tokens" -d "$1" \
+              | jq -r '.token // empty'
+          }
+          cli=$(mint '{"repositories":["stackeye-cli"],"permissions":{"contents":"write","pull_requests":"write","workflows":"write"}}')
+          sdk=$(mint '{"repositories":["stackeye-go-sdk"],"permissions":{"contents":"read"}}')
+          [ -n "$cli" ] && [ -n "$sdk" ] || { echo "::error::could not mint installation tokens"; exit 1; }
+          echo "::add-mask::$cli"
+          echo "::add-mask::$sdk"
+          {
+            echo "RENOVATE_TOKEN=$cli"
+            echo "SDK_TOKEN=$sdk"
+            echo "RENOVATE_GIT_AUTHOR=stackeye-agent[bot] <${APP_BOT_USER_ID}+stackeye-agent[bot]@users.noreply.github.com>"
+          } >> "$GITHUB_ENV"
 
       # go.mod replaces stackeye-go-sdk with ../stackeye-go-sdk. Renovate clones this repo to
       # <baseDir>/repos/github/StackEye-IO/stackeye-cli, so the SDK must sit next to that clone for
@@ -66,8 +109,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: StackEye-IO/stackeye-go-sdk
-          token: ${{ env.GITOPS_PAT }}
+          token: ${{ env.SDK_TOKEN }}
           path: .renovate-sdk
+          persist-credentials: false
 
       - name: Install pinned Renovate (npm ci via Verdaccio)
         run: |
@@ -85,8 +129,6 @@ jobs:
           mv "$GITHUB_WORKSPACE/.renovate-sdk" "$RENOVATE_BASE_DIR/repos/github/StackEye-IO/stackeye-go-sdk"
 
       - name: Run Renovate
-        env:
-          RENOVATE_TOKEN: ${{ env.GITOPS_PAT }}
         run: |
           set -euo pipefail
           [ -n "${RENOVATE_DRY_RUN}" ] || unset RENOVATE_DRY_RUN

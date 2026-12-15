@@ -20,7 +20,9 @@ module.exports = {
   postUpdateOptions: ['gomodTidy'],
   dependencyDashboard: false,
   prHourlyLimit: 0,
-  vulnerabilityAlerts: { enabled: true, labels: ['dependencies', 'security'] },
+  // The stackeye-agent App has no vulnerability_alerts permission, so Renovate cannot read Dependabot
+  // alerts. Security fixes arrive through the weekly version updates; alerts stay on in GitHub.
+  vulnerabilityAlerts: { enabled: false },
   packageRules: [
     {
       matchManagers: ['gomod'],
