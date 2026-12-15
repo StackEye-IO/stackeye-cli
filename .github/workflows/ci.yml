@@ -63,6 +63,8 @@ jobs:
         uses: actions/checkout@v7
         with:
           clean: true
+      - name: No GitHub-hosted runner labels (stackeye-7253)
+        run: bash .github/scripts/no-github-hosted-runners.sh
 
       - name: Fetch GITOPS_PAT from Vault (keyless OIDC)
         if: github.actor != 'dependabot[bot]'
