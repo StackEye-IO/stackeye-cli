@@ -1,3 +1,9 @@
+# stackeye-7253: Dependabot VERSION updates are off (open-pull-requests-limit: 0). This repo is public,
+# so GitHub runs its Dependabot jobs on GitHub-hosted runners, against the owner rule that every job runs on
+# our self-hosted runners. Version updates now come from the self-hosted Renovate job
+# (.github/workflows/renovate.yml; owner: "Replace with our own job (Recommended)"; first PR #89).
+# Per GitHub's docs, limit 0 stops version-update PRs and leaves Dependabot alerts and security updates
+# untouched; the labels below still apply to security-update PRs.
 version: 2
 updates:
   # Go modules
@@ -8,7 +14,7 @@ updates:
       day: "monday"
     commit-message:
       prefix: "deps"
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 0   # was 10; Renovate (stackeye-7253)
     labels:
       - "dependencies"
 
@@ -20,7 +26,7 @@ updates:
       day: "monday"
     commit-message:
       prefix: "ci"
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 0   # was 5; Renovate (stackeye-7253)
     labels:
       - "dependencies"
       - "ci"
