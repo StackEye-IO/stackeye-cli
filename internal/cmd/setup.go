@@ -449,15 +449,15 @@ func stepAuthentication(ctx context.Context, wiz *interactive.Wizard) error {
 	fmt.Println()
 
 	// Perform browser-based login
-	result, err := auth.BrowserLogin(auth.Options{
+	result, err := auth.BrowserLoginWithContext(ctx, auth.Options{
 		APIURL:  apiURL,
 		Timeout: auth.DefaultTimeout,
-		OnBrowserOpen: func(url string) {
-			fmt.Printf("  URL: %s\n", url)
+		OnUserCode: func(url, code string) {
+			fmt.Printf("Visit %s and enter %s to review this login.\n", url, code)
 		},
 		OnWaiting: func() {
 			fmt.Println("  Waiting for authentication...")
-			fmt.Println("  (If the browser doesn't open, visit the URL manually)")
+
 			fmt.Println()
 		},
 	})
@@ -478,15 +478,10 @@ func stepAuthentication(ctx context.Context, wiz *interactive.Wizard) error {
 	}
 	fmt.Println(" done")
 
-	// Use org info from verify response if not in callback
-	orgName := result.OrgName
-	orgID := result.OrgID
-	if orgName == "" && verifyResp.OrganizationName != "" {
-		orgName = verifyResp.OrganizationName
+	if err := checkLoginOrganization(verifyResp, result.OrgID); err != nil {
+		return err
 	}
-	if orgID == "" && verifyResp.OrganizationID != "" {
-		orgID = verifyResp.OrganizationID
-	}
+	orgID, orgName := verifyResp.OrganizationID, verifyResp.OrganizationName
 	if orgName == "" {
 		orgName = "default"
 	}

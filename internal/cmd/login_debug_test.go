@@ -50,8 +50,8 @@ func TestPrintLoginDebug_NeverWritesKeyMaterial(t *testing.T) {
 			for _, want := range []string{
 				"[debug] API URL: https://api.example.test\n",
 				"[debug] API Key length: " + strconv.Itoa(len(tt.apiKey)) + "\n",
-				"[debug] Org ID from callback: org-id-1\n",
-				"[debug] Org Name from callback: Org One\n",
+				"[debug] Org ID from claim: org-id-1\n",
+				"[debug] Org Name from claim: Org One\n",
 			} {
 				if !strings.Contains(out, want) {
 					t.Errorf("debug output missing %q:\n%s", want, out)
