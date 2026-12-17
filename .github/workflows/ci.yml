@@ -84,6 +84,8 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: StackEye-IO/stackeye-go-sdk
+          # stackeye-7354: pin the reviewed protocol revision while coordinating the SDK release.
+          ref: 4ef84fa87cffc903cae92437252389aa86d5ac71
           path: .sdk
           token: ${{ env.GITOPS_PAT }}
 
