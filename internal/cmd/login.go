@@ -227,6 +227,10 @@ func printLoginDebug(w io.Writer, apiURL, apiKey, orgID, orgName string) {
 	fmt.Fprintf(w, "[debug] Org Name from claim: %s\n", orgName)
 }
 
+// newCredentialClient lets isolated command tests trust only their local
+// verification server. Runtime clients use the standard SDK trust store.
+var newCredentialClient = client.New
+
 // completeLogin verifies the API key, saves the configuration, and prints success.
 func completeLogin(apiURL, apiKey, orgID, orgName string, debug bool) error {
 	// Verify API key works by calling /v1/cli-auth/verify
@@ -248,7 +252,7 @@ func completeLogin(apiURL, apiKey, orgID, orgName string, debug bool) error {
 		// Local --debug flag is shorthand for --v=6
 		opts = append(opts, client.WithVerbosity(6, os.Stderr))
 	}
-	c := client.New(apiKey, apiURL, opts...)
+	c := newCredentialClient(apiKey, apiURL, opts...)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 

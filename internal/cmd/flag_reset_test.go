@@ -79,7 +79,7 @@ func assertFlagsAtDefault(t *testing.T, cmd *cobra.Command) {
 // After one run sets subcommand flags, the next run's reset must leave every
 // flag in the tree at its default.
 func TestPrepareRoot_ResetsSubcommandFlags(t *testing.T) {
-	target, _, _ := countingServer(t)
+	target, _, _ := countingTLSServer(t)
 	path := filepath.Join(t.TempDir(), "flags.yaml")
 
 	if err := runRootWithConfig(t, "flag", path,
@@ -123,7 +123,7 @@ func TestResetCommandFlags_SliceFlag(t *testing.T) {
 // --api-key an earlier run passed. Before stackeye-6975 this test had to pass
 // `--api-key ""` explicitly to get a clean run.
 func TestConfigResolver_SetupFlagsDoNotCarryOver(t *testing.T) {
-	first, _, _ := countingServer(t)
+	first, _, _ := countingTLSServer(t)
 	firstPath := filepath.Join(t.TempDir(), "first.yaml")
 	if err := runRootWithConfig(t, "flag", firstPath,
 		"setup", "--no-input", "--api-key", newAPIKey, "--api-url", first.URL); err != nil {

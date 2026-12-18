@@ -196,7 +196,7 @@ func runNonInteractiveAuth(ctx context.Context, flags *setupFlags, apiKey string
 
 	// Verify credentials with API
 	fmt.Print("Verifying API key...")
-	c := client.New(apiKey, flags.apiURL)
+	c := newCredentialClient(apiKey, flags.apiURL)
 	verifyCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
