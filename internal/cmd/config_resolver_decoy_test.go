@@ -189,7 +189,7 @@ func runRootWithConfig(t *testing.T, mode, target string, args ...string) error 
 func TestConfigResolver_Login_IgnoresDefaultConfig(t *testing.T) {
 	for _, mode := range resolverModes {
 		t.Run(mode, func(t *testing.T) {
-			target, hits, key := countingServer(t)
+			target, hits, key := countingTLSServer(t)
 			// If login read the decoy, its "acme" context (same API URL, key
 			// set) would make --no-input login fail as already logged in.
 			d := plantDecoy(t, target.URL)
@@ -375,7 +375,7 @@ func TestConfigResolver_SetupStatus_IgnoresDefaultConfig(t *testing.T) {
 func TestConfigResolver_SetupWithAPIKey_IgnoresDefaultConfig(t *testing.T) {
 	for _, mode := range resolverModes {
 		t.Run(mode, func(t *testing.T) {
-			target, hits, _ := countingServer(t)
+			target, hits, _ := countingTLSServer(t)
 			d := plantDecoy(t, "")
 			path := filepath.Join(t.TempDir(), "setup.yaml")
 

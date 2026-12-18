@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/StackEye-IO/stackeye-go-sdk/client"
 	"github.com/StackEye-IO/stackeye-go-sdk/config"
 )
 
@@ -32,9 +33,30 @@ func writeSetupTestConfig(t *testing.T, path, apiURL, apiKey string) {
 // credential-verify endpoint, and records the API key it was sent.
 func countingServer(t *testing.T) (*httptest.Server, *atomic.Int32, *atomic.Value) {
 	t.Helper()
+	return newCountingServer(t, httptest.NewServer)
+}
+
+// Exercise the HTTPS flag boundary and real SDK verification. Trust only the
+// in-process fixture at its exact origin, with normal certificate checks.
+func countingTLSServer(t *testing.T) (*httptest.Server, *atomic.Int32, *atomic.Value) {
+	t.Helper()
+	srv, hits, key := newCountingServer(t, httptest.NewTLSServer)
+	original := newCredentialClient
+	t.Cleanup(func() { newCredentialClient = original })
+	newCredentialClient = func(apiKey, origin string, opts ...client.Option) *client.Client {
+		if origin != srv.URL {
+			t.Fatal("unexpected verification origin")
+		}
+		return original(apiKey, origin, append(opts, client.WithHTTPClient(srv.Client()))...)
+	}
+	return srv, hits, key
+}
+
+func newCountingServer(t *testing.T, start func(http.Handler) *httptest.Server) (*httptest.Server, *atomic.Int32, *atomic.Value) {
+	t.Helper()
 	var hits atomic.Int32
 	var key atomic.Value
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := start(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/cli-auth/verify" {
 			hits.Add(1)
 			key.Store(r.Header.Get("X-API-Key"))

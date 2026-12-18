@@ -71,6 +71,9 @@ Examples:
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := validateCLIOrigin(flags.apiURL); err != nil {
+				return err
+			}
 			return runLogin(flags)
 		},
 	}
@@ -80,6 +83,18 @@ Examples:
 	cmd.Flags().BoolVar(&flags.debug, "debug", false, "Enable debug logging for troubleshooting")
 
 	return cmd
+}
+
+// validateCLIOrigin runs before debug output, saved-context prompts or
+// credential transport. Loopback HTTP is reserved for the local callback.
+// The interactive client also pins the supported StackEye destinations.
+func validateCLIOrigin(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
+		(u.EscapedPath() != "" && u.EscapedPath() != "/") || strings.ContainsAny(raw, "?#") {
+		return fmt.Errorf("use an HTTPS API origin without credentials, path, query or fragment")
+	}
+	return nil
 }
 
 // runLogin executes the login flow.
@@ -212,6 +227,10 @@ func printLoginDebug(w io.Writer, apiURL, apiKey, orgID, orgName string) {
 	fmt.Fprintf(w, "[debug] Org Name from claim: %s\n", orgName)
 }
 
+// newCredentialClient lets isolated command tests trust only their local
+// verification server. Runtime clients use the standard SDK trust store.
+var newCredentialClient = client.New
+
 // completeLogin verifies the API key, saves the configuration, and prints success.
 func completeLogin(apiURL, apiKey, orgID, orgName string, debug bool) error {
 	// Verify API key works by calling /v1/cli-auth/verify
@@ -233,7 +252,7 @@ func completeLogin(apiURL, apiKey, orgID, orgName string, debug bool) error {
 		// Local --debug flag is shorthand for --v=6
 		opts = append(opts, client.WithVerbosity(6, os.Stderr))
 	}
-	c := client.New(apiKey, apiURL, opts...)
+	c := newCredentialClient(apiKey, apiURL, opts...)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
@@ -342,7 +361,7 @@ func checkExistingAuth(apiURL string) error {
 }
 
 func checkLoginOrganization(v *client.CLIVerifyResponse, claimed string) error {
-	if !v.Valid || v.AuthType != "api_key" || v.OrganizationID == "" || (claimed != "" && claimed != v.OrganizationID) {
+	if v == nil || !v.Valid || v.AuthType != "api_key" || strings.TrimSpace(v.OrganizationID) == "" || (claimed != "" && claimed != v.OrganizationID) {
 		return fmt.Errorf("credential verification failed: invalid key or organization mismatch")
 	}
 	return nil
