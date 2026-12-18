@@ -12,7 +12,7 @@ Command-line interface for [StackEye](https://stackeye.io) - the full-stack upti
 The StackEye CLI (`stackeye`) provides command-line access to the StackEye uptime monitoring platform. Authenticate with your account, manage configuration contexts, and integrate monitoring into your automation workflows.
 
 **Current Features:**
-- Browser-based authentication via OAuth
+- Browser-based device authorization
 - Multi-context configuration management
 - API key management
 - Probe management (list, create, update, delete, pause, resume, test, watch, export/import, dependencies)
@@ -250,9 +250,9 @@ Get monitoring up and running in minutes. For a comprehensive walkthrough, see t
 stackeye login
 
 # Output:
-# Opening browser to: https://stackeye.io/cli-auth?...
+# Review and approve the request in your browser.
 # Waiting for authentication...
-# (If the browser doesn't open, visit the URL manually)
+# On a headless system, use stackeye login --device.
 #
 # Verifying credentials... done
 #
@@ -479,7 +479,11 @@ Run `stackeye --help` for complete command documentation, or `stackeye <command>
 
 #### `stackeye login`
 
-Authenticate with StackEye via browser-based OAuth flow:
+The browser returns a one-time code to a local listener. Only the initiating CLI can exchange it.
+Review the organization and permissions before approving. Use `stackeye login --device` on a headless machine and enter the short code on another device. The CLI claims the key directly from
+the API and verifies the organization before saving it. Both the API and
+dashboard must support the selected authorization method. If either is out of date, upgrade
+before trying again. Existing saved keys continue to work.
 
 ```bash
 # Login to production StackEye

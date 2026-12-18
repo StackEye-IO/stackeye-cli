@@ -84,6 +84,8 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: StackEye-IO/stackeye-go-sdk
+          # stackeye-7354: keep validation and release on the same verified CLI protocol.
+          ref: ee5ec99fa7a1fb338c1aeaaf0e763472fcc852c4
           path: .sdk
           token: ${{ env.GITOPS_PAT }}
 

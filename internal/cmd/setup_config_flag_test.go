@@ -40,7 +40,7 @@ func countingServer(t *testing.T) (*httptest.Server, *atomic.Int32, *atomic.Valu
 			key.Store(r.Header.Get("X-API-Key"))
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"status":"success","data":{"valid":true,"organization_id":"org-test","organization_name":"Test Org"}}`))
+		_, _ = w.Write([]byte(`{"valid":true,"auth_type":"api_key","organization_id":"org-acme","organization_name":"Acme"}`))
 	}))
 	t.Cleanup(srv.Close)
 	return srv, &hits, &key

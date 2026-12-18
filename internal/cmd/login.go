@@ -37,6 +37,7 @@ var defaultAuthenticator Authenticator = browserAuthenticator{}
 
 // loginFlags holds the command flags for the login command.
 type loginFlags struct {
+	device bool
 	apiURL string
 	debug  bool
 }
@@ -51,8 +52,9 @@ func NewLoginCmd() *cobra.Command {
 		Long: `Authenticate with your StackEye account via the web browser.
 
 This command opens your default web browser to the StackEye login page.
-After you authenticate, an API key is generated and stored locally
-for subsequent CLI operations.
+Review the organization and scopes before approving. Use --device on a
+headless machine and enter the short code on another device.
+After approval, the CLI receives and verifies the key directly from the API.
 
 The API key is stored in ~/.config/stackeye/config.yaml with secure
 permissions (0600). Use 'stackeye logout' to remove the stored credentials.
@@ -74,6 +76,7 @@ Examples:
 	}
 
 	cmd.Flags().StringVar(&flags.apiURL, "api-url", auth.DefaultAPIURL, "StackEye API URL")
+	cmd.Flags().BoolVar(&flags.device, "device", false, "Show a short approval code for use on another device")
 	cmd.Flags().BoolVar(&flags.debug, "debug", false, "Enable debug logging for troubleshooting")
 
 	return cmd
@@ -83,7 +86,6 @@ Examples:
 func runLogin(flags *loginFlags) error {
 	// Enable debug logging if requested
 	if flags.debug {
-		auth.SetDebug(true)
 		fmt.Println("Debug logging enabled")
 	}
 
@@ -103,14 +105,15 @@ func runLogin(flags *loginFlags) error {
 
 	// Perform browser-based login using the authenticator
 	result, err := defaultAuthenticator.Login(auth.Options{
+		Device:  flags.device,
 		APIURL:  apiURL,
 		Timeout: auth.DefaultTimeout,
-		OnBrowserOpen: func(url string) {
-			fmt.Printf("Opening browser to: %s\n", url)
+		OnUserCode: func(url, code string) {
+			fmt.Printf("Visit %s and enter %s to review this login.\n", url, code)
 		},
 		OnWaiting: func() {
 			fmt.Println("Waiting for authentication...")
-			fmt.Println("(If the browser doesn't open, visit the URL manually)")
+
 			fmt.Println()
 		},
 	})
@@ -205,8 +208,8 @@ func printLoginDebug(w io.Writer, apiURL, apiKey, orgID, orgName string) {
 	fmt.Fprintf(w, "[debug] API URL: %s\n", apiURL)
 	fmt.Fprintf(w, "[debug] API Key length: %d\n", len(apiKey))
 	fmt.Fprintf(w, "[debug] API Key has se_ prefix: %t\n", strings.HasPrefix(apiKey, "se_"))
-	fmt.Fprintf(w, "[debug] Org ID from callback: %s\n", orgID)
-	fmt.Fprintf(w, "[debug] Org Name from callback: %s\n", orgName)
+	fmt.Fprintf(w, "[debug] Org ID from claim: %s\n", orgID)
+	fmt.Fprintf(w, "[debug] Org Name from claim: %s\n", orgName)
 }
 
 // completeLogin verifies the API key, saves the configuration, and prints success.
@@ -241,14 +244,10 @@ func completeLogin(apiURL, apiKey, orgID, orgName string, debug bool) error {
 	}
 	fmt.Println(" done")
 
-	// Use org name from verify response if not provided in callback
-	if orgName == "" && verifyResp.OrganizationName != "" {
-		orgName = verifyResp.OrganizationName
+	if err := checkLoginOrganization(verifyResp, orgID); err != nil {
+		return err
 	}
-	// Use org ID from verify response if not provided in callback
-	if orgID == "" && verifyResp.OrganizationID != "" {
-		orgID = verifyResp.OrganizationID
-	}
+	orgID, orgName = verifyResp.OrganizationID, verifyResp.OrganizationName
 
 	// Fallback to "default" if still no org name
 	if orgName == "" {
@@ -339,5 +338,12 @@ func checkExistingAuth(apiURL string) error {
 		}
 	}
 
+	return nil
+}
+
+func checkLoginOrganization(v *client.CLIVerifyResponse, claimed string) error {
+	if !v.Valid || v.AuthType != "api_key" || v.OrganizationID == "" || (claimed != "" && claimed != v.OrganizationID) {
+		return fmt.Errorf("credential verification failed: invalid key or organization mismatch")
+	}
 	return nil
 }

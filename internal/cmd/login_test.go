@@ -556,3 +556,23 @@ func TestRunLogin_DebugMode(t *testing.T) {
 		t.Error("expected authenticator.Login to be called")
 	}
 }
+
+func TestCompleteLoginRejectsUnverifiedOrganization(t *testing.T) {
+	for _, v := range []client.CLIVerifyResponse{
+		{Valid: true, AuthType: "api_key", OrganizationID: "other"},
+		{Valid: false, AuthType: "api_key", OrganizationID: "org"},
+		{Valid: true, AuthType: "jwt", OrganizationID: "org"},
+		{Valid: true, AuthType: "api_key"},
+	} {
+		resetGlobalState()
+		setupTestConfigDir(t)
+		s := newMockVerifyServer(t, &v, 200)
+		if completeLogin(s.URL, "se_"+strings.Repeat("4", 64), "org", "Untrusted", false) == nil {
+			t.Fatal("accepted inconsistent verification")
+		}
+		cfg, err := config.Load()
+		if err == nil && cfg.CurrentContext != "" {
+			t.Error("saved unverified key")
+		}
+	}
+}
