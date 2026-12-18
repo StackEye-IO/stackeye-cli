@@ -71,6 +71,9 @@ Examples:
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := validateCLIOrigin(flags.apiURL); err != nil {
+				return err
+			}
 			return runLogin(flags)
 		},
 	}
@@ -80,6 +83,18 @@ Examples:
 	cmd.Flags().BoolVar(&flags.debug, "debug", false, "Enable debug logging for troubleshooting")
 
 	return cmd
+}
+
+// validateCLIOrigin runs before debug output, saved-context prompts or
+// credential transport. Loopback HTTP is reserved for the local callback.
+// The interactive client also pins the supported StackEye destinations.
+func validateCLIOrigin(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
+		(u.EscapedPath() != "" && u.EscapedPath() != "/") || strings.ContainsAny(raw, "?#") {
+		return fmt.Errorf("use an HTTPS API origin without credentials, path, query or fragment")
+	}
+	return nil
 }
 
 // runLogin executes the login flow.
@@ -342,7 +357,7 @@ func checkExistingAuth(apiURL string) error {
 }
 
 func checkLoginOrganization(v *client.CLIVerifyResponse, claimed string) error {
-	if !v.Valid || v.AuthType != "api_key" || v.OrganizationID == "" || (claimed != "" && claimed != v.OrganizationID) {
+	if v == nil || !v.Valid || v.AuthType != "api_key" || strings.TrimSpace(v.OrganizationID) == "" || (claimed != "" && claimed != v.OrganizationID) {
 		return fmt.Errorf("credential verification failed: invalid key or organization mismatch")
 	}
 	return nil

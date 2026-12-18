@@ -82,6 +82,9 @@ Examples:
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := validateCLIOrigin(flags.apiURL); err != nil {
+				return err
+			}
 			return runSetup(cmd.Context(), flags)
 		},
 	}
@@ -201,6 +204,10 @@ func runNonInteractiveAuth(ctx context.Context, flags *setupFlags, apiKey string
 	if err != nil {
 		fmt.Println(" failed")
 		return fmt.Errorf("API key verification failed: %w", err)
+	}
+	if err := checkLoginOrganization(verifyResp, ""); err != nil {
+		fmt.Println(" failed")
+		return err
 	}
 	fmt.Println(" done")
 
@@ -413,8 +420,8 @@ func runNonInteractiveStatus(ctx context.Context, flags *setupFlags) error {
 	verifyCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
-	_, err = client.VerifyCLICredentials(verifyCtx, c)
-	if err != nil {
+	verified, err := client.VerifyCLICredentials(verifyCtx, c)
+	if err != nil || checkLoginOrganization(verified, currentCtx.OrganizationID) != nil {
 		fmt.Println("Status: Authentication invalid or expired")
 		fmt.Println()
 		fmt.Println("Re-authenticate with: stackeye login")
