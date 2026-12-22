@@ -69,7 +69,7 @@ func loopbackLogin(ctx context.Context, opts Options, c *client.Client, page str
 	clientID := "stackeye-cli/" + version.Version
 	id, err := client.StartCLILoopback(ctx, c, client.CLILoopbackStart{ClientID: clientID, Callback: callback, State: state, CodeChallenge: base64.RawURLEncoding.EncodeToString(digest[:]), CodeChallengeMethod: "S256"})
 	if err != nil {
-		return nil, fmt.Errorf("secure browser login unavailable, check server compatibility: %w", err)
+		return nil, fmt.Errorf("browser login is unavailable on this server, try stackeye login --device: %w", err)
 	}
 	accepted := make(chan string, 1)
 	server := &http.Server{Handler: callbackHandler(host, state, accepted), ReadHeaderTimeout: 3 * time.Second, WriteTimeout: 3 * time.Second, IdleTimeout: 3 * time.Second, MaxHeaderBytes: 4096}
