@@ -511,7 +511,12 @@ Display information about the authenticated user:
 
 ```bash
 stackeye whoami
+
+# Machine-readable output
+stackeye whoami --output json
 ```
+
+When no user is signed in, JSON and YAML output contain only `valid: false`.
 
 ### Configuration Commands
 
