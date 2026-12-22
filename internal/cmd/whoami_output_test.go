@@ -148,7 +148,7 @@ func TestWhoami_OutputFormats(t *testing.T) {
 				p = filepath.Join(dir, "absent.yaml")
 			}
 			cmd := exec.Command(os.Args[0], "-test.run=^TestWhoami_OutputFormats$")
-			cmd.Env = []string{"WHOAMI_CHILD=1", "WHOAMI_ARGS=" + c.args, "HOME=" + dir, "XDG_CONFIG_HOME=" + dir, "WHOAMI_CONFIG=" + p, "NO_COLOR=1", "GOTELEMETRY=off"}
+			cmd.Env = []string{"WHOAMI_CHILD=1", "WHOAMI_ARGS=" + c.args, "HOME=" + dir, "XDG_CONFIG_HOME=" + dir, "WHOAMI_CONFIG=" + p, "NO_COLOR=1", "GOTELEMETRY=off", "GOCOVERDIR=" + dir}
 			var out, errs bytes.Buffer
 			cmd.Stdout = &out
 			cmd.Stderr = &errs
