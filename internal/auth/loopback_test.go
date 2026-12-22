@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -102,5 +103,20 @@ func TestLoopbackEndToEnd(t *testing.T) {
 	res, err := loopbackLogin(t.Context(), Options{Timeout: 3 * time.Second}, client.New("", srv.URL, client.WithHTTPClient(srv.Client())), page)
 	if err != nil || res.OrgID != "org" {
 		t.Fatal("failed loopback login")
+	}
+}
+
+func TestLoopbackUnavailableNamesDeviceLogin(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"error":"login_unavailable"}`))
+	}))
+	defer srv.Close()
+	opts := Options{OnBrowserOpen: func(string) { t.Error("browser opened without a login request") }}
+	c := client.New("", srv.URL, client.WithHTTPClient(srv.Client()))
+	_, err := loopbackLogin(context.Background(), opts, c, "https://app.stackeye.io/cli-auth")
+	if err == nil || !strings.Contains(err.Error(), "stackeye login --device") {
+		t.Fatalf("want a hint to use device login, got %v", err)
 	}
 }
