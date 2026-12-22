@@ -7,8 +7,10 @@ import (
 	"time"
 
 	"github.com/StackEye-IO/stackeye-cli/internal/api"
+	"github.com/StackEye-IO/stackeye-cli/internal/output"
 	"github.com/StackEye-IO/stackeye-go-sdk/client"
 	"github.com/StackEye-IO/stackeye-go-sdk/config"
+	sdkoutput "github.com/StackEye-IO/stackeye-go-sdk/output"
 	"github.com/spf13/cobra"
 )
 
@@ -36,7 +38,10 @@ Examples:
   stackeye whoami
 
   # Show user info for a specific context
-  stackeye whoami --context production`,
+  stackeye whoami --context production
+
+  # Machine-readable output
+  stackeye whoami --output json`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runWhoami()
 		},
@@ -47,34 +52,35 @@ Examples:
 
 // runWhoami executes the whoami command.
 func runWhoami() error {
-	// Get the loaded configuration
 	cfg := GetConfig()
-	if cfg == nil {
+	printer := output.NewPrinter(cfg)
+	structured := printer.Format() == sdkoutput.FormatJSON || printer.Format() == sdkoutput.FormatYAML
+	signedOut := func(message string) error {
+		if structured {
+			return printer.Print(map[string]bool{"valid": false})
+		}
 		fmt.Println("Not logged in.")
-		fmt.Println("Run 'stackeye login' to authenticate.")
+		fmt.Println(message)
 		return nil
+	}
+	if cfg == nil {
+		return signedOut("Run 'stackeye login' to authenticate.")
 	}
 
 	// Check if there's a current context
 	if cfg.CurrentContext == "" {
-		fmt.Println("Not logged in.")
-		fmt.Println("No context configured. Run 'stackeye login' to authenticate.")
-		return nil
+		return signedOut("No context configured. Run 'stackeye login' to authenticate.")
 	}
 
 	// Get the current context
 	ctx, err := cfg.GetCurrentContext()
 	if err != nil {
-		fmt.Println("Not logged in.")
-		fmt.Printf("Context '%s' not found. Run 'stackeye login' to authenticate.\n", cfg.CurrentContext)
-		return nil
+		return signedOut(fmt.Sprintf("Context '%s' not found. Run 'stackeye login' to authenticate.", cfg.CurrentContext))
 	}
 
 	// Check if there's an API key
 	if ctx.APIKey == "" {
-		fmt.Println("Not logged in.")
-		fmt.Printf("No credentials for context '%s'. Run 'stackeye login' to authenticate.\n", cfg.CurrentContext)
-		return nil
+		return signedOut(fmt.Sprintf("No credentials for context '%s'. Run 'stackeye login' to authenticate.", cfg.CurrentContext))
 	}
 
 	// Create API client and verify credentials (with verbosity options)
@@ -91,10 +97,41 @@ func runWhoami() error {
 		return fmt.Errorf("failed to verify credentials: %w", err)
 	}
 
+	if !verifyResp.Valid {
+		return signedOut("Run 'stackeye login' to authenticate.")
+	}
+
+	if structured {
+		// Project only display fields. The context itself contains the API key.
+		return printer.Print(whoamiOutput{
+			Valid:            verifyResp.Valid,
+			Context:          cfg.CurrentContext,
+			APIURL:           ctx.EffectiveAPIURL(),
+			OrganizationID:   verifyResp.OrganizationID,
+			OrganizationName: verifyResp.OrganizationName,
+			AuthType:         verifyResp.AuthType,
+			UserEmail:        verifyResp.UserEmail,
+			UserName:         verifyResp.UserName,
+			IsPlatformAdmin:  verifyResp.IsPlatformAdmin,
+		})
+	}
+
 	// Print user and organization information
 	printWhoamiInfoFromVerify(cfg.CurrentContext, ctx, verifyResp)
 
 	return nil
+}
+
+type whoamiOutput struct {
+	Valid            bool   `json:"valid" yaml:"valid"`
+	Context          string `json:"context" yaml:"context"`
+	APIURL           string `json:"api_url" yaml:"api_url"`
+	OrganizationID   string `json:"organization_id" yaml:"organization_id"`
+	OrganizationName string `json:"organization_name" yaml:"organization_name"`
+	AuthType         string `json:"auth_type" yaml:"auth_type"`
+	UserEmail        string `json:"user_email,omitempty" yaml:"user_email,omitempty"`
+	UserName         string `json:"user_name,omitempty" yaml:"user_name,omitempty"`
+	IsPlatformAdmin  bool   `json:"is_platform_admin" yaml:"is_platform_admin"`
 }
 
 // printWhoamiInfoFromVerify formats and prints the user and context information
