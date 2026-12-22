@@ -85,6 +85,7 @@ jobs:
           exportEnv: true
           secrets: |
             secret/data/stackeye/ci/gitops-pat token | GITOPS_PAT
+            secret/data/stackeye/ci/stackeye-cli/homebrew-scoop-pat token | HOMEBREW_SCOOP_PAT
 
       - name: Checkout SDK
         uses: actions/checkout@v7
@@ -156,8 +157,11 @@ jobs:
           args: release --clean --skip=validate
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HOMEBREW_TAP_GITHUB_TOKEN: ${{ env.GITOPS_PAT }}
-          SCOOP_BUCKET_GITHUB_TOKEN: ${{ env.GITOPS_PAT }}
+          # stackeye-6883: GITOPS_PAT is read-only. This fine-grained token (owner StackEye-IO,
+          # Contents read/write on homebrew-tap and scoop-bucket ONLY, expires 2027-12-22) is the
+          # only credential that can push the formula and manifest.
+          HOMEBREW_TAP_GITHUB_TOKEN: ${{ env.HOMEBREW_SCOOP_PAT }}
+          SCOOP_BUCKET_GITHUB_TOKEN: ${{ env.HOMEBREW_SCOOP_PAT }}
           GPG_FINGERPRINT: ${{ steps.import_gpg.outputs.fingerprint }}
 
       # goreleaser has continue-on-error above (needed to tolerate the known
