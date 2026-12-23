@@ -23,6 +23,9 @@ module.exports = {
   postUpdateOptions: ['gomodTidy'],
   dependencyDashboard: false,
   prHourlyLimit: 0,
+  // Wait 3 days before proposing any new version (Go modules, actions, build tools, npm), so a bad or
+  // hijacked release has time to be noticed. An update without a release date waits too.
+  minimumReleaseAge: '3 days',
   // The stackeye-agent App has no vulnerability_alerts permission, so Renovate cannot read Dependabot
   // alerts. Security fixes arrive through the weekly version updates; alerts stay on in GitHub.
   vulnerabilityAlerts: { enabled: false },
@@ -53,12 +56,11 @@ module.exports = {
       prConcurrentLimit: 5,
     },
     {
-      // Renovate itself. New versions come out several times a day, so wait for one to settle.
+      // Renovate itself.
       matchManagers: ['npm'],
       commitMessagePrefix: 'ci(deps):',
       labels: ['dependencies', 'ci'],
       prConcurrentLimit: 5,
-      minimumReleaseAge: '3 days',
       // Look versions up through the mirror that npm uses too (Verdaccio on our runners).
       ...(process.env.NPM_CONFIG_REGISTRY && { registryUrls: [process.env.NPM_CONFIG_REGISTRY] }),
     },
