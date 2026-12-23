@@ -177,6 +177,10 @@ scoop update stackeye
 
 Both repositories are live and updated on every release.
 
+The signing key changes with the first release after `v0.2.0-rc.4`. If you set up a repository before that
+release, run the key import command for your system below once more. The new key's fingerprint is
+`CE5B 1D62 01FD CF88 BD8D  C021 792B 6104 9565 9440`.
+
 **Debian/Ubuntu (APT)**:
 
 ```bash
