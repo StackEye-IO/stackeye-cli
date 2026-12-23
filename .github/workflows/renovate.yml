@@ -128,7 +128,13 @@ jobs:
           mkdir -p "$RENOVATE_BASE_DIR/repos/github/StackEye-IO"
           mv "$GITHUB_WORKSPACE/.renovate-sdk" "$RENOVATE_BASE_DIR/repos/github/StackEye-IO/stackeye-go-sdk"
 
+      # npm refreshes .github/renovate/package-lock.json through Verdaccio. Without the first setting it
+      # would write the mirror's address into the lockfile of this public repository. The sha512 integrity
+      # of every package stays. The second skips packages published less than 3 days ago.
       - name: Run Renovate
+        env:
+          NPM_CONFIG_OMIT_LOCKFILE_REGISTRY_RESOLVED: "true"
+          NPM_CONFIG_MIN_RELEASE_AGE: "3"
         run: |
           set -euo pipefail
           [ -n "${RENOVATE_DRY_RUN}" ] || unset RENOVATE_DRY_RUN
