@@ -2,6 +2,7 @@
 package cmd
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -22,7 +23,7 @@ type mockAuthenticator struct {
 	opts   auth.Options
 }
 
-func (m *mockAuthenticator) Login(opts auth.Options) (*auth.Result, error) {
+func (m *mockAuthenticator) Login(_ context.Context, opts auth.Options) (*auth.Result, error) {
 	m.called = true
 	m.opts = opts
 	return m.result, m.err
@@ -202,7 +203,7 @@ func TestCompleteLogin_Success(t *testing.T) {
 	}, http.StatusOK)
 
 	apiKey := "se_" + "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
-	err := completeLogin(server.URL, apiKey, "org-123", "Test Org", false)
+	err := completeLogin(context.Background(), server.URL, apiKey, "org-123", "Test Org", false)
 	if err != nil {
 		t.Fatalf("completeLogin() unexpected error: %v", err)
 	}
@@ -242,7 +243,7 @@ func TestCompleteLogin_VerifyFailure(t *testing.T) {
 	server := newMockVerifyServer(t, nil, http.StatusUnauthorized)
 
 	apiKey := "se_" + "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
-	err := completeLogin(server.URL, apiKey, "org-123", "Test Org", false)
+	err := completeLogin(context.Background(), server.URL, apiKey, "org-123", "Test Org", false)
 	if err == nil {
 		t.Fatal("completeLogin() expected error for 401 response, got nil")
 	}
@@ -275,7 +276,7 @@ func TestCompleteLogin_ContextNameDeduplication(t *testing.T) {
 	}
 
 	// Login again with same org name - should get "acme-corp-2"
-	err := completeLogin(server.URL, apiKey, "org-123", "Acme Corp", false)
+	err := completeLogin(context.Background(), server.URL, apiKey, "org-123", "Acme Corp", false)
 	if err != nil {
 		t.Fatalf("completeLogin() unexpected error: %v", err)
 	}
@@ -312,7 +313,7 @@ func TestCompleteLogin_OrgNameFallback(t *testing.T) {
 	apiKey := "se_" + "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
 
 	// Pass empty org name and org ID - should fall back to verify response values
-	err := completeLogin(server.URL, apiKey, "", "", false)
+	err := completeLogin(context.Background(), server.URL, apiKey, "", "", false)
 	if err != nil {
 		t.Fatalf("completeLogin() unexpected error: %v", err)
 	}
@@ -349,7 +350,7 @@ func TestCompleteLogin_DebugMode(t *testing.T) {
 	apiKey := "se_" + "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
 
 	// Should not panic or error in debug mode
-	err := completeLogin(server.URL, apiKey, "org-789", "Debug Org", true)
+	err := completeLogin(context.Background(), server.URL, apiKey, "org-789", "Debug Org", true)
 	if err != nil {
 		t.Fatalf("completeLogin() with debug=true unexpected error: %v", err)
 	}
@@ -360,7 +361,7 @@ func TestCheckExistingAuth_NoConfig(t *testing.T) {
 	setupTestConfigDir(t)
 
 	// No config file exists - should return nil (proceed with login)
-	err := checkExistingAuth("https://api.stackeye.io")
+	err := checkExistingAuth(context.Background(), "https://api.stackeye.io")
 	if err != nil {
 		t.Fatalf("checkExistingAuth() unexpected error: %v", err)
 	}
@@ -382,7 +383,7 @@ func TestCheckExistingAuth_NoInputMode(t *testing.T) {
 		t.Fatalf("failed to pre-populate config: %v", err)
 	}
 
-	err := checkExistingAuth("https://api.stackeye.io")
+	err := checkExistingAuth(context.Background(), "https://api.stackeye.io")
 	if err == nil {
 		t.Fatal("checkExistingAuth() expected error in no-input mode with existing auth, got nil")
 	}
@@ -404,7 +405,7 @@ func TestCheckExistingAuth_DifferentURL(t *testing.T) {
 	}
 
 	// Checking a different URL - should return nil (no existing auth for this URL)
-	err := checkExistingAuth("https://api.stackeye.io")
+	err := checkExistingAuth(context.Background(), "https://api.stackeye.io")
 	if err != nil {
 		t.Fatalf("checkExistingAuth() unexpected error: %v", err)
 	}
@@ -439,7 +440,7 @@ func TestRunLogin_Success(t *testing.T) {
 		debug:  false,
 	}
 
-	err := runLogin(flags)
+	err := runLogin(context.Background(), flags)
 	if err != nil {
 		t.Fatalf("runLogin() unexpected error: %v", err)
 	}
@@ -491,7 +492,7 @@ func TestRunLogin_AuthenticatorError(t *testing.T) {
 		debug:  false,
 	}
 
-	err := runLogin(flags)
+	err := runLogin(context.Background(), flags)
 	if err == nil {
 		t.Fatal("runLogin() expected error for authenticator failure, got nil")
 	}
@@ -523,7 +524,7 @@ func TestRunLogin_DefaultAPIURL(t *testing.T) {
 		debug:  false,
 	}
 
-	_ = runLogin(flags)
+	_ = runLogin(context.Background(), flags)
 
 	if !mock.called {
 		t.Fatal("expected authenticator.Login to be called")
@@ -550,7 +551,7 @@ func TestRunLogin_DebugMode(t *testing.T) {
 	}
 
 	// Should not panic in debug mode even if authenticator fails
-	_ = runLogin(flags)
+	_ = runLogin(context.Background(), flags)
 
 	if !mock.called {
 		t.Error("expected authenticator.Login to be called")
@@ -567,7 +568,7 @@ func TestCompleteLoginRejectsUnverifiedOrganization(t *testing.T) {
 		resetGlobalState()
 		setupTestConfigDir(t)
 		s := newMockVerifyServer(t, &v, 200)
-		if completeLogin(s.URL, "se_"+strings.Repeat("4", 64), "org", "Untrusted", false) == nil {
+		if completeLogin(context.Background(), s.URL, "se_"+strings.Repeat("4", 64), "org", "Untrusted", false) == nil {
 			t.Fatal("accepted inconsistent verification")
 		}
 		cfg, err := config.Load()
