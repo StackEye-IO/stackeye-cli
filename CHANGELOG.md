@@ -32,6 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `probe create`, `probe import`, `probe wizard` and `setup` check every 60 seconds when you set no interval, or at your plan's minimum if that is longer. Before, they always asked for 60 seconds, which some plans refuse
+- Check intervals can be 15 to 300 seconds, as the API accepts. The commands refused 15 and offered up to 3600
+- `team invitations` and `team invite`: the invitation code is no longer shown
 - Refactored output package to use atomic.Value for thread-safe globals (Task #8199)
 - Refactored telemetry flush into signal handler cleanup chain (Task #8210)
 

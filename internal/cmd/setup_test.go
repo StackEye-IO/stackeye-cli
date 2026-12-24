@@ -486,8 +486,8 @@ func TestNewSetupCmd_APIKeyFlags(t *testing.T) {
 	probeIntervalFlag := cmd.Flags().Lookup("probe-interval")
 	if probeIntervalFlag == nil {
 		t.Error("expected --probe-interval flag to exist")
-	} else if probeIntervalFlag.DefValue != "60" {
-		t.Errorf("expected default for --probe-interval to be 60, got %v", probeIntervalFlag.DefValue)
+	} else if probeIntervalFlag.DefValue != "0" {
+		t.Errorf("expected default for --probe-interval to be 0, got %v", probeIntervalFlag.DefValue)
 	}
 }
 

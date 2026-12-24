@@ -188,7 +188,7 @@ func TestInvalidValueError(t *testing.T) {
 }
 
 func TestInvalidValueWithHintError(t *testing.T) {
-	err := InvalidValueWithHintError("--interval", "abc", "must be a number between 30 and 3600")
+	err := InvalidValueWithHintError("--interval", "abc", "must be a number between 15 and 300")
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}

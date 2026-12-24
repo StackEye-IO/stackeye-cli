@@ -234,8 +234,8 @@ func validateProbeConfigs(configs []probeExportConfig) error {
 				return fmt.Errorf("probe %q (index %d): %w", cfg.Name, i, err)
 			}
 		}
-		if cfg.IntervalSeconds != 0 && (cfg.IntervalSeconds < 30 || cfg.IntervalSeconds > 3600) {
-			return fmt.Errorf("probe %q (index %d): interval_seconds must be between 30 and 3600, got %d", cfg.Name, i, cfg.IntervalSeconds)
+		if err := checkProbeInterval("interval_seconds", cfg.IntervalSeconds); err != nil {
+			return fmt.Errorf("probe %q (index %d): %w", cfg.Name, i, err)
 		}
 		if cfg.TimeoutMs != 0 {
 			timeoutSec := cfg.TimeoutMs / 1000
@@ -332,11 +332,6 @@ func convertExportConfigToCreateRequest(cfg *probeExportConfig) *client.CreatePr
 		timeoutMs = 10000
 	}
 
-	intervalSeconds := cfg.IntervalSeconds
-	if intervalSeconds == 0 {
-		intervalSeconds = 60
-	}
-
 	expectedCodes := cfg.ExpectedStatusCodes
 	if len(expectedCodes) == 0 {
 		expectedCodes = []int{200}
@@ -348,7 +343,7 @@ func convertExportConfigToCreateRequest(cfg *probeExportConfig) *client.CreatePr
 		CheckType:              client.CheckType(cfg.CheckType),
 		Method:                 strings.ToUpper(method),
 		TimeoutMs:              timeoutMs,
-		IntervalSeconds:        intervalSeconds,
+		IntervalSeconds:        cfg.IntervalSeconds,
 		Regions:                cfg.Regions,
 		ExpectedStatusCodes:    expectedCodes,
 		SSLCheckEnabled:        cfg.SSLCheckEnabled,

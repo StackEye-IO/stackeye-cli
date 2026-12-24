@@ -70,7 +70,7 @@ max_redirects: 5
 # Timing Configuration
 # --------------------
 
-# Check interval in seconds (30-3600)
+# Check interval in seconds (15-300; your plan sets the shortest)
 # Pro tip: Use shorter intervals (30-60s) for critical services
 interval_seconds: 30
 

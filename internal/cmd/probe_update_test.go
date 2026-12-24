@@ -141,6 +141,7 @@ func TestProbeUpdateCmd_InvalidInterval(t *testing.T) {
 		name     string
 		interval string
 	}{
+		{name: "zero", interval: "0"},
 		{name: "too low", interval: "10"},
 		{name: "too high", interval: "4000"},
 	}
@@ -155,7 +156,7 @@ func TestProbeUpdateCmd_InvalidInterval(t *testing.T) {
 				t.Error("Expected error for invalid interval, got nil")
 			}
 
-			expectedMsg := "--interval must be between 30 and 3600"
+			expectedMsg := "--interval must be between 15 and 300"
 			if err != nil && !strings.Contains(err.Error(), expectedMsg) {
 				t.Errorf("Error = %q, want to contain %q", err.Error(), expectedMsg)
 			}

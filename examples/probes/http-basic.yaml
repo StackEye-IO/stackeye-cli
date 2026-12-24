@@ -30,7 +30,7 @@ check_type: http
 # Default: GET
 method: GET
 
-# Check interval in seconds (30-3600)
+# Check interval in seconds (15-300; your plan sets the shortest)
 # How often the probe runs
 # Default: 60
 interval_seconds: 60

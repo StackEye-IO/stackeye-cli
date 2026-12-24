@@ -96,7 +96,7 @@ Examples:
 	cmd.Flags().StringVar(&flags.apiKey, "api-key", "", "API key for non-interactive authentication (or use STACKEYE_API_KEY env var)")
 	cmd.Flags().StringVar(&flags.probeName, "probe-name", "", "Probe name for non-interactive probe creation (requires --probe-url)")
 	cmd.Flags().StringVar(&flags.probeURL, "probe-url", "", "Probe URL for non-interactive probe creation (requires --probe-name)")
-	cmd.Flags().IntVar(&flags.probeInterval, "probe-interval", 60, "Probe check interval in seconds (default: 60)")
+	cmd.Flags().IntVar(&flags.probeInterval, "probe-interval", 0, "Probe "+probeIntervalHelp)
 
 	return cmd
 }
@@ -314,13 +314,13 @@ func createNonInteractiveProbe(ctx context.Context, flags *setupFlags, apiKey st
 
 	// Validate interval
 	intervalSeconds := flags.probeInterval
-	if intervalSeconds < 15 {
-		fmt.Printf("Note: Interval adjusted from %d to minimum 15 seconds\n", flags.probeInterval)
-		intervalSeconds = 15
+	if intervalSeconds != 0 && intervalSeconds < minProbeInterval {
+		fmt.Printf("Note: Interval adjusted from %d to minimum %d seconds\n", flags.probeInterval, minProbeInterval)
+		intervalSeconds = minProbeInterval
 	}
-	if intervalSeconds > 3600 {
-		fmt.Printf("Note: Interval adjusted from %d to maximum 3600 seconds\n", flags.probeInterval)
-		intervalSeconds = 3600
+	if intervalSeconds > maxProbeInterval {
+		fmt.Printf("Note: Interval adjusted from %d to maximum %d seconds\n", flags.probeInterval, maxProbeInterval)
+		intervalSeconds = maxProbeInterval
 	}
 
 	fmt.Print("\nCreating probe...")
@@ -351,7 +351,7 @@ func createNonInteractiveProbe(ctx context.Context, flags *setupFlags, apiKey st
 	fmt.Printf("Probe created: %s\n", probe.Name)
 	fmt.Printf("  ID:       %s\n", probe.ID)
 	fmt.Printf("  URL:      %s\n", flags.probeURL)
-	fmt.Printf("  Interval: %d seconds\n", intervalSeconds)
+	fmt.Printf("  Interval: %d seconds\n", probe.IntervalSeconds)
 
 	return nil
 }
@@ -744,32 +744,16 @@ func stepFirstProbe(ctx context.Context, wiz *interactive.Wizard) error {
 	}
 
 	// Get interval
-	intervalOptions := []string{
-		"30 seconds",
-		"1 minute",
-		"2 minutes",
-		"5 minutes",
-	}
 	intervalSelected, err := interactive.AskSelect(&interactive.SelectPromptOptions{
 		Message: "Check interval:",
-		Options: intervalOptions,
-		Default: "1 minute",
+		Options: probeIntervalLabels(),
+		Default: probeIntervalChoices[0].label,
 	})
 	if err != nil {
 		return err
 	}
 
-	intervalSeconds := 60 // default
-	switch intervalSelected {
-	case "30 seconds":
-		intervalSeconds = 30
-	case "1 minute":
-		intervalSeconds = 60
-	case "2 minutes":
-		intervalSeconds = 120
-	case "5 minutes":
-		intervalSeconds = 300
-	}
+	intervalSeconds := probeIntervalFromLabel(intervalSelected)
 
 	// Create the probe
 	apiKey := wiz.GetDataString("apiKey")
@@ -806,7 +790,7 @@ func stepFirstProbe(ctx context.Context, wiz *interactive.Wizard) error {
 	fmt.Printf("\n  Probe created: %s\n", probe.Name)
 	fmt.Printf("  ID: %s\n", probe.ID)
 	fmt.Printf("  Monitoring: %s\n", probeURL)
-	fmt.Printf("  Interval: %d seconds\n", intervalSeconds)
+	fmt.Printf("  Interval: %d seconds\n", probe.IntervalSeconds)
 
 	wiz.SetData("probeCreated", true)
 	wiz.SetData("probeName", probe.Name)

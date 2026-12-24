@@ -175,7 +175,7 @@ func runProbeWizardNonInteractive() error {
 	fmt.Println("Common options:")
 	fmt.Println("  --check-type          Check type: http, ping, tcp, dns_resolve (default: http)")
 	fmt.Println("  --method              HTTP method: GET, POST, etc. (default: GET)")
-	fmt.Println("  --interval            Check interval in seconds (default: 60)")
+	fmt.Println("  --interval            " + probeIntervalHelp)
 	fmt.Println("  --timeout             Request timeout in seconds (default: 10)")
 	fmt.Println("  --regions             Comma-separated region IDs")
 	fmt.Println("  --ssl-check-enabled   Enable SSL monitoring (default: true)")
@@ -390,40 +390,17 @@ func stepProbeRegions(ctx context.Context, wiz *interactive.Wizard) error {
 
 // stepProbeInterval handles interval selection.
 func stepProbeInterval(ctx context.Context, wiz *interactive.Wizard) error {
-	intervals := []string{
-		"30 seconds",
-		"1 minute",
-		"2 minutes",
-		"5 minutes",
-		"10 minutes",
-	}
-
 	selected, err := interactive.AskSelect(&interactive.SelectPromptOptions{
 		Message:  "How often should we check your endpoint?",
-		Options:  intervals,
-		Default:  "1 minute",
-		PageSize: 5,
+		Options:  probeIntervalLabels(),
+		Default:  probeIntervalChoices[0].label,
+		PageSize: len(probeIntervalChoices),
 	})
 	if err != nil {
 		return err
 	}
 
-	// Parse interval to seconds
-	var intervalSeconds int
-	switch selected {
-	case "30 seconds":
-		intervalSeconds = 30
-	case "1 minute":
-		intervalSeconds = 60
-	case "2 minutes":
-		intervalSeconds = 120
-	case "5 minutes":
-		intervalSeconds = 300
-	case "10 minutes":
-		intervalSeconds = 600
-	}
-
-	wiz.SetData("intervalSeconds", intervalSeconds)
+	wiz.SetData("intervalSeconds", probeIntervalFromLabel(selected))
 
 	// Timeout selection
 	timeout, err := interactive.AskString(&interactive.StringPromptOptions{
@@ -715,7 +692,7 @@ func stepCreateProbe(ctx context.Context, wiz *interactive.Wizard) error {
 	fmt.Printf("  Name:     %s\n", wiz.GetDataString("probeName"))
 	fmt.Printf("  Type:     %s\n", wiz.GetDataString("checkType"))
 	fmt.Printf("  Target:   %s\n", wiz.GetDataString("target"))
-	fmt.Printf("  Interval: %d seconds\n", wiz.GetDataInt("intervalSeconds"))
+	fmt.Printf("  Interval: %s\n", probeIntervalText(wiz.GetDataInt("intervalSeconds")))
 	fmt.Printf("  Timeout:  %d seconds\n", wiz.GetDataInt("timeoutSeconds"))
 
 	if wiz.GetDataString("checkType") == "http" {
@@ -870,9 +847,6 @@ func buildCreateProbeRequestFromWizard(wiz *interactive.Wizard) *client.CreatePr
 	intervalSeconds := wiz.GetDataInt("intervalSeconds")
 	timeoutSeconds := wiz.GetDataInt("timeoutSeconds")
 
-	if intervalSeconds == 0 {
-		intervalSeconds = 60
-	}
 	if timeoutSeconds == 0 {
 		timeoutSeconds = 10
 	}
