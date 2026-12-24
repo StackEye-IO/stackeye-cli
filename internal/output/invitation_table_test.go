@@ -44,7 +44,6 @@ func TestInvitationTableFormatter_FormatInvitation(t *testing.T) {
 		ID:             "inv_123",
 		Email:          "newuser@company.io",
 		Role:           client.TeamRoleAdmin,
-		InviteCode:     "ABC123",
 		ExpiresAt:      expiresAt,
 		InvitedBy:      "admin@company.io",
 		OrganizationID: "org_456",
@@ -58,10 +57,6 @@ func TestInvitationTableFormatter_FormatInvitation(t *testing.T) {
 
 	if row.Role != "Admin" {
 		t.Errorf("expected Role to be 'Admin', got %q", row.Role)
-	}
-
-	if row.InviteCode != "ABC123" {
-		t.Errorf("expected InviteCode to be 'ABC123', got %q", row.InviteCode)
 	}
 
 	if row.Expires != "2026-02-01 12:00" {
@@ -84,25 +79,22 @@ func TestInvitationTableFormatter_FormatInvitations(t *testing.T) {
 	expiresAt := time.Date(2026, 2, 1, 12, 0, 0, 0, time.UTC)
 	invitations := []client.Invitation{
 		{
-			ID:         "inv_1",
-			Email:      "user1@company.io",
-			Role:       client.TeamRoleAdmin,
-			InviteCode: "CODE1",
-			ExpiresAt:  expiresAt,
+			ID:        "inv_1",
+			Email:     "user1@company.io",
+			Role:      client.TeamRoleAdmin,
+			ExpiresAt: expiresAt,
 		},
 		{
-			ID:         "inv_2",
-			Email:      "user2@company.io",
-			Role:       client.TeamRoleMember,
-			InviteCode: "CODE2",
-			ExpiresAt:  expiresAt,
+			ID:        "inv_2",
+			Email:     "user2@company.io",
+			Role:      client.TeamRoleMember,
+			ExpiresAt: expiresAt,
 		},
 		{
-			ID:         "inv_3",
-			Email:      "user3@company.io",
-			Role:       client.TeamRoleViewer,
-			InviteCode: "CODE3",
-			ExpiresAt:  expiresAt,
+			ID:        "inv_3",
+			Email:     "user3@company.io",
+			Role:      client.TeamRoleViewer,
+			ExpiresAt: expiresAt,
 		},
 	}
 
@@ -223,12 +215,11 @@ func TestFormatInvitedBy(t *testing.T) {
 // TestInvitationTableRow_StructTags verifies the struct tags for table headers.
 func TestInvitationTableRow_StructTags(t *testing.T) {
 	row := InvitationTableRow{
-		Email:      "test@company.io",
-		Role:       "Admin",
-		InviteCode: "ABC123",
-		Expires:    "2026-02-01",
-		ID:         "inv_123",
-		InvitedBy:  "admin@company.io",
+		Email:     "test@company.io",
+		Role:      "Admin",
+		Expires:   "2026-02-01",
+		ID:        "inv_123",
+		InvitedBy: "admin@company.io",
 	}
 
 	// Verify the struct fields are accessible (compile-time check)
@@ -237,9 +228,6 @@ func TestInvitationTableRow_StructTags(t *testing.T) {
 	}
 	if row.Role == "" {
 		t.Error("Role field should be set")
-	}
-	if row.InviteCode == "" {
-		t.Error("InviteCode field should be set")
 	}
 	if row.Expires == "" {
 		t.Error("Expires field should be set")

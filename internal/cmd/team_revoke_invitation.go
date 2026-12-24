@@ -36,7 +36,7 @@ func NewTeamRevokeInvitationCmd() *cobra.Command {
 		Long: `Revoke a pending invitation to your organization.
 
 This permanently cancels the invitation. The recipient will no longer be able
-to use the invite code to join your organization.
+to use the invitation to join your organization.
 
 Identify the invitation using either --id or --email (not both).
 Use 'stackeye team invitations -o wide' to find invitation IDs.

@@ -38,8 +38,8 @@ func NewTeamInviteCmd() *cobra.Command {
 		Short: "Invite a new team member",
 		Long: `Invite a new team member to your organization by email.
 
-An invitation email will be sent to the specified address with a unique
-invite code. The invitation expires in 7 days.
+An invitation email with a link to join will be sent to the specified
+address. The invitation expires in 7 days.
 
 Required Flags:
   --email   Email address of the person to invite

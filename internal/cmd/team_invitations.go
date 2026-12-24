@@ -40,7 +40,7 @@ Examples:
   # Output as YAML
   stackeye team invitations -o yaml
 
-  # Wide output with invitation codes
+  # Wide output with invitation IDs and who sent them
   stackeye team invitations -o wide`,
 		Aliases: []string{"invites", "inv"},
 		RunE: func(cmd *cobra.Command, args []string) error {
