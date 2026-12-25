@@ -127,6 +127,12 @@ func HandleError(err error) int {
 		fmt.Fprintf(errWriter, "[debug] Error message: %s\n", err.Error())
 	}
 
+	// The user interrupted the command (Ctrl+C), so there is nothing to explain.
+	// main turns the exit code into 130 or 143.
+	if errors.Is(err, context.Canceled) {
+		return ExitError
+	}
+
 	// A command's own message wins over the generic API text.
 	var userErr UserFacingError
 	if errors.As(err, &userErr) {
@@ -165,7 +171,7 @@ func HandleError(err error) int {
 		return code
 	}
 
-	// Check for context errors (timeout, cancellation)
+	// Check for context errors (timeout)
 	if code := handleContextError(err); code != ExitError {
 		return code
 	}
@@ -365,17 +371,12 @@ func handleNetOpError(netErr *net.OpError) int {
 	}
 }
 
-// handleContextError checks for context-related errors.
+// handleContextError checks for an exceeded deadline.
 func handleContextError(err error) int {
 	if errors.Is(err, context.DeadlineExceeded) {
 		formatter.PrintError("Operation timed out.")
 		formatter.PrintHint(GetSuggestion("timeout"))
 		return ExitTimeout
-	}
-
-	if errors.Is(err, context.Canceled) {
-		// User likely canceled (Ctrl+C), no error message needed
-		return ExitError
 	}
 
 	return ExitError

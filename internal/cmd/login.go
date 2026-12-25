@@ -21,14 +21,14 @@ import (
 
 // Authenticator abstracts the browser-based login so tests can inject fakes.
 type Authenticator interface {
-	Login(opts auth.Options) (*auth.Result, error)
+	Login(ctx context.Context, opts auth.Options) (*auth.Result, error)
 }
 
-// browserAuthenticator is the real implementation that calls auth.BrowserLogin.
+// browserAuthenticator is the real implementation that calls auth.BrowserLoginWithContext.
 type browserAuthenticator struct{}
 
-func (browserAuthenticator) Login(opts auth.Options) (*auth.Result, error) {
-	return auth.BrowserLogin(opts)
+func (browserAuthenticator) Login(ctx context.Context, opts auth.Options) (*auth.Result, error) {
+	return auth.BrowserLoginWithContext(ctx, opts)
 }
 
 // defaultAuthenticator is the authenticator used by runLogin.
@@ -74,7 +74,7 @@ Examples:
 			if err := validateCLIOrigin(flags.apiURL); err != nil {
 				return err
 			}
-			return runLogin(flags)
+			return runLogin(cmd.Context(), flags)
 		},
 	}
 
@@ -97,8 +97,8 @@ func validateCLIOrigin(raw string) error {
 	return nil
 }
 
-// runLogin executes the login flow.
-func runLogin(flags *loginFlags) error {
+// runLogin executes the login flow. Canceling ctx (Ctrl+C) stops it at any step.
+func runLogin(ctx context.Context, flags *loginFlags) error {
 	// Enable debug logging if requested
 	if flags.debug {
 		fmt.Println("Debug logging enabled")
@@ -114,12 +114,12 @@ func runLogin(flags *loginFlags) error {
 	}
 
 	// Check if already authenticated to this API URL
-	if err := checkExistingAuth(apiURL); err != nil {
+	if err := checkExistingAuth(ctx, apiURL); err != nil {
 		return err
 	}
 
 	// Perform browser-based login using the authenticator
-	result, err := defaultAuthenticator.Login(auth.Options{
+	result, err := defaultAuthenticator.Login(ctx, auth.Options{
 		Device:  flags.device,
 		APIURL:  apiURL,
 		Timeout: auth.DefaultTimeout,
@@ -137,7 +137,7 @@ func runLogin(flags *loginFlags) error {
 	}
 
 	// Complete login (verify key, save config, print success)
-	return completeLogin(apiURL, result.APIKey, result.OrgID, result.OrgName, flags.debug)
+	return completeLogin(ctx, apiURL, result.APIKey, result.OrgID, result.OrgName, flags.debug)
 }
 
 // generateContextName creates a context name from the organization name and environment.
@@ -232,7 +232,7 @@ func printLoginDebug(w io.Writer, apiURL, apiKey, orgID, orgName string) {
 var newCredentialClient = client.New
 
 // completeLogin verifies the API key, saves the configuration, and prints success.
-func completeLogin(apiURL, apiKey, orgID, orgName string, debug bool) error {
+func completeLogin(ctx context.Context, apiURL, apiKey, orgID, orgName string, debug bool) error {
 	// Verify API key works by calling /v1/cli-auth/verify
 	// This endpoint works with API keys (unlike /v1/user/me which requires JWT)
 	fmt.Print("Verifying credentials...")
@@ -253,7 +253,7 @@ func completeLogin(apiURL, apiKey, orgID, orgName string, debug bool) error {
 		opts = append(opts, client.WithVerbosity(6, os.Stderr))
 	}
 	c := newCredentialClient(apiKey, apiURL, opts...)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
 	verifyResp, err := client.VerifyCLICredentials(ctx, c)
@@ -325,7 +325,7 @@ func completeLogin(apiURL, apiKey, orgID, orgName string, debug bool) error {
 
 // checkExistingAuth checks if user is already authenticated to this API URL.
 // If so, prompts for confirmation before proceeding.
-func checkExistingAuth(apiURL string) error {
+func checkExistingAuth(ctx context.Context, apiURL string) error {
 	cfg, err := cliconfig.LoadFile()
 	if err != nil {
 		// No config or load error, proceed with login
@@ -333,8 +333,8 @@ func checkExistingAuth(apiURL string) error {
 	}
 
 	// Check if any context uses this API URL
-	for name, ctx := range cfg.Contexts {
-		if ctx.APIURL == apiURL && ctx.APIKey != "" {
+	for name, saved := range cfg.Contexts {
+		if saved.APIURL == apiURL && saved.APIKey != "" {
 			fmt.Printf("You are already logged in to %s as context '%s'.\n", apiURL, name)
 			fmt.Print("Do you want to create a new login? [y/N]: ")
 
@@ -344,9 +344,10 @@ func checkExistingAuth(apiURL string) error {
 			}
 
 			// Read user input
-			var response string
-			_, _ = fmt.Scanln(&response)
-			response = strings.TrimSpace(strings.ToLower(response))
+			response, err := readAnswer(ctx, os.Stdin)
+			if err != nil {
+				return err
+			}
 
 			if response != "y" && response != "yes" {
 				return fmt.Errorf("login cancelled")
@@ -358,6 +359,23 @@ func checkExistingAuth(apiURL string) error {
 	}
 
 	return nil
+}
+
+// readAnswer reads one word from in, or stops when ctx is canceled. The read
+// itself cannot be interrupted, so it is left behind for the exiting process.
+func readAnswer(ctx context.Context, in io.Reader) (string, error) {
+	answer := make(chan string, 1)
+	go func() {
+		var response string
+		_, _ = fmt.Fscanln(in, &response)
+		answer <- strings.TrimSpace(strings.ToLower(response))
+	}()
+	select {
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case response := <-answer:
+		return response, nil
+	}
 }
 
 func checkLoginOrganization(v *client.CLIVerifyResponse, claimed string) error {

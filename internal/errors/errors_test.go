@@ -244,14 +244,19 @@ func TestHandleError_ContextDeadlineExceeded(t *testing.T) {
 }
 
 func TestHandleError_ContextCanceled(t *testing.T) {
-	_ = setupTest() // Output is intentionally not checked (user hit Ctrl+C)
-
-	code := HandleError(context.Canceled)
-
-	if code != ExitError {
-		t.Errorf("HandleError(Canceled) = %d, want %d", code, ExitError)
+	for _, err := range []error{
+		context.Canceled,
+		fmt.Errorf("login failed: %w", context.Canceled),
+		&url.Error{Op: "Post", URL: "https://api.stackeye.io", Err: context.Canceled},
+	} {
+		buf := setupTest()
+		if code := HandleError(err); code != ExitError {
+			t.Errorf("HandleError(%v) = %d, want %d", err, code, ExitError)
+		}
+		if buf.Len() != 0 {
+			t.Errorf("HandleError(%v) printed %q, want nothing after Ctrl+C", err, buf.String())
+		}
 	}
-	// Canceled should not print an error (user probably hit Ctrl+C)
 }
 
 func TestHandleError_ConnectionRefused(t *testing.T) {
