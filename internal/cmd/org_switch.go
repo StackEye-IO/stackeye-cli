@@ -4,6 +4,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/StackEye-IO/stackeye-cli/internal/api"
@@ -68,6 +69,12 @@ func runOrgSwitch(ctx context.Context, identifier string) error {
 		return fmt.Errorf("failed to initialize API client: %w", api.ErrConfigNotLoaded)
 	}
 	contextName := resolved.CurrentContext
+
+	// A key from the environment is not the key of that context, and it wins
+	// over it, so a switch would change nothing or save the wrong organization.
+	if os.Getenv(config.EnvAPIKey) != "" {
+		return fmt.Errorf("%s is set, so commands use the organization of that key; unset it to switch", config.EnvAPIKey)
+	}
 
 	// Get authenticated API client
 	apiClient, err := api.GetClient()

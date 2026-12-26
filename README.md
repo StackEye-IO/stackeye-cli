@@ -310,10 +310,10 @@ For non-interactive environments (CI/CD pipelines, scripts, Docker containers), 
 # Set API key via environment variable
 export STACKEYE_API_KEY=se_your_api_key_here
 
-# Setup and verify configuration
-stackeye setup --no-input
+# Check the key
+stackeye whoami
 
-# Create probes using stored credentials
+# Create probes. Nothing is saved, so no setup is needed
 stackeye probe create --name "Production API" --url https://api.example.com
 ```
 
@@ -613,8 +613,8 @@ preferences:
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `STACKEYE_API_URL` | Override API URL | `https://api.stackeye.io` |
-| `STACKEYE_API_KEY` | Override API key | (from config) |
+| `STACKEYE_API_URL` | Override API URL | (from config, else `https://api.stackeye.io`) |
+| `STACKEYE_API_KEY` | API key to use instead of the saved one; no login or setup needed | (from config) |
 | `STACKEYE_CONFIG` | Custom config file path | `~/.config/stackeye/config.yaml` |
 | `NO_COLOR` | Disable colored output | (unset) |
 

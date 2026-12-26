@@ -4,9 +4,11 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/StackEye-IO/stackeye-cli/internal/api"
+	cliconfig "github.com/StackEye-IO/stackeye-cli/internal/config"
 	"github.com/StackEye-IO/stackeye-cli/internal/output"
 	"github.com/StackEye-IO/stackeye-go-sdk/client"
 	sdkoutput "github.com/StackEye-IO/stackeye-go-sdk/output"
@@ -96,6 +98,21 @@ func runProbeDepsTreeCmd(ctx context.Context, orgIDArg, probeIDArg string, useAS
 	apiClient, err := api.GetClient()
 	if err != nil {
 		return fmt.Errorf("failed to initialize API client: %w", err)
+	}
+
+	// A key from the environment belongs to its own organization, not to the
+	// one saved in the context, so ask the API.
+	if parsedOrgID == uuid.Nil && os.Getenv(cliconfig.EnvAPIKey) != "" {
+		verifyCtx, cancel := context.WithTimeout(ctx, probeDepsTreeTimeout)
+		defer cancel()
+		verified, verifyErr := client.VerifyCLICredentials(verifyCtx, apiClient)
+		if verifyErr != nil {
+			return fmt.Errorf("failed to find the organization of the API key: %w", verifyErr)
+		}
+		parsedOrgID, err = uuid.Parse(verified.OrganizationID)
+		if err != nil {
+			return fmt.Errorf("the API returned an invalid organization ID: %w", err)
+		}
 	}
 
 	// If no org ID provided, get it from the CLI config context

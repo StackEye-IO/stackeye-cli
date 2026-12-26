@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `probe create`, `probe import`, `probe wizard` and `setup` can create probes again. The API needs to know which device or service a probe belongs to, and the commands didn't send one. Name it with `--device` or `--service`, or in the import file. Otherwise a new service is created and named after the probe
+- `STACKEYE_API_KEY` and `STACKEYE_API_URL` work for every command, with no saved settings needed, as the documentation says. Before, only `setup` read the key and the others stopped with "no context configured" or used the saved key. `whoami` shows when the key comes from the environment, and `org switch` refuses to run then
 - `api-key create --permissions` works again. It takes the API's names, such as `probes:read,alerts:read`; before, every value was refused. A key created without permissions now comes with a note that it can do almost nothing
 - `private-region rotate-key` and `private-region revoke` are gone, because private regions no longer have bootstrap keys. Use `enrollment-key create --capability private_relay --private-region <id>`, `enrollment-key rotate` and `enrollment-key revoke`
 - Use GetReleaseByTag for specific version downloads (Task #7115)

@@ -11,6 +11,7 @@ import (
 	"os"
 	"time"
 
+	cliconfig "github.com/StackEye-IO/stackeye-cli/internal/config"
 	"github.com/StackEye-IO/stackeye-go-sdk/client"
 	"github.com/StackEye-IO/stackeye-go-sdk/config"
 )
@@ -97,19 +98,56 @@ func SetConfigGetter(getter func() *config.Config) func() *config.Config {
 	return prev
 }
 
-// GetClient creates and returns an SDK client from the current configuration context.
+// EnvironmentKeyLabel names the credentials in output when the API key comes
+// from the environment instead of a context.
+const EnvironmentKeyLabel = "(" + cliconfig.EnvAPIKey + ")"
+
+// Credentials say how to reach the API, and as whom.
+type Credentials struct {
+	// Source is the name of the context, or EnvironmentKeyLabel.
+	Source string
+	APIKey string
+	APIURL string
+}
+
+// GetCredentials returns the API key and URL for this run. STACKEYE_API_KEY and
+// STACKEYE_API_URL win over the current context, and no context is needed when
+// the key is set. All commands must agree on this, so don't read the key from
+// the context directly.
 //
-// The function:
-//  1. Gets the loaded configuration via the configured getter
-//  2. Retrieves the current context
-//  3. Validates that an API key is present
-//  4. Creates and returns an SDK client
-//
-// Returns an error if:
-//   - Configuration is not loaded (ErrConfigNotLoaded)
-//   - No current context is set (ErrNoCurrentContext)
-//   - Current context doesn't exist (ErrContextNotFound)
-//   - No API key is configured (ErrNoAPIKey)
+// The errors are ErrConfigNotLoaded, ErrNoCurrentContext, ErrContextNotFound
+// and ErrNoAPIKey.
+func GetCredentials() (Credentials, error) {
+	if currentConfigGetter == nil {
+		return Credentials{}, ErrConfigNotLoaded
+	}
+	cfg := currentConfigGetter()
+	if cfg == nil {
+		return Credentials{}, ErrConfigNotLoaded
+	}
+
+	if key := os.Getenv(cliconfig.EnvAPIKey); key != "" {
+		return Credentials{Source: EnvironmentKeyLabel, APIKey: key, APIURL: cliconfig.GetAPIURL(cfg)}, nil
+	}
+
+	if cfg.CurrentContext == "" {
+		return Credentials{}, ErrNoCurrentContext
+	}
+	ctx, err := cfg.GetCurrentContext()
+	if err != nil {
+		if errors.Is(err, config.ErrContextNotFound) {
+			return Credentials{}, fmt.Errorf("%w: %q", ErrContextNotFound, cfg.CurrentContext)
+		}
+		return Credentials{}, fmt.Errorf("failed to get context: %w", err)
+	}
+	if ctx.APIKey == "" {
+		return Credentials{}, fmt.Errorf("%w: %q", ErrNoAPIKey, cfg.CurrentContext)
+	}
+	return Credentials{Source: cfg.CurrentContext, APIKey: ctx.APIKey, APIURL: cliconfig.GetAPIURL(cfg)}, nil
+}
+
+// GetClient creates an SDK client with the credentials from GetCredentials and
+// returns the same errors.
 //
 // Example:
 //
@@ -119,38 +157,11 @@ func SetConfigGetter(getter func() *config.Config) func() *config.Config {
 //	}
 //	// Use client for API calls
 func GetClient() (*client.Client, error) {
-	if currentConfigGetter == nil {
-		return nil, ErrConfigNotLoaded
-	}
-
-	cfg := currentConfigGetter()
-	if cfg == nil {
-		return nil, ErrConfigNotLoaded
-	}
-
-	// Check if there's a current context
-	if cfg.CurrentContext == "" {
-		return nil, ErrNoCurrentContext
-	}
-
-	// Get the current context
-	ctx, err := cfg.GetCurrentContext()
+	creds, err := GetCredentials()
 	if err != nil {
-		if errors.Is(err, config.ErrContextNotFound) {
-			return nil, fmt.Errorf("%w: %q", ErrContextNotFound, cfg.CurrentContext)
-		}
-		return nil, fmt.Errorf("failed to get context: %w", err)
+		return nil, err
 	}
-
-	// Check if there's an API key
-	if ctx.APIKey == "" {
-		return nil, fmt.Errorf("%w: %q", ErrNoAPIKey, cfg.CurrentContext)
-	}
-
-	// Create client with optional verbosity logging
-	opts := buildClientOptions()
-	apiClient := client.New(ctx.APIKey, ctx.EffectiveAPIURL(), opts...)
-	return apiClient, nil
+	return client.New(creds.APIKey, creds.APIURL, buildClientOptions()...), nil
 }
 
 // maxReasonableTimeout is the threshold above which a timeout value is likely a typo.
@@ -242,7 +253,7 @@ func printAuthError(err error) {
 	case errors.Is(err, ErrConfigNotLoaded):
 		fmt.Fprintln(os.Stderr, "Configuration is not loaded.")
 	case errors.Is(err, ErrNoCurrentContext):
-		fmt.Fprintln(os.Stderr, "No context configured. Run 'stackeye login' to authenticate.")
+		fmt.Fprintln(os.Stderr, "No context configured. Run 'stackeye login' or set STACKEYE_API_KEY.")
 	case errors.Is(err, ErrContextNotFound):
 		fmt.Fprintln(os.Stderr, "Context not found. Run 'stackeye context list' to see available contexts.")
 	case errors.Is(err, ErrNoAPIKey):
