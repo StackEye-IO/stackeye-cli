@@ -4,6 +4,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/StackEye-IO/stackeye-cli/internal/api"
@@ -32,6 +33,8 @@ type enrollmentKeyCreateFlags struct {
 	maxUses    int
 	ttlSeconds int
 	unbounded  bool
+
+	privateRegion string
 }
 
 // NewEnrollmentKeyCreateCmd creates and returns the enrollment-key create subcommand.
@@ -55,6 +58,9 @@ Optional Flags:
   --name          Human-readable label for the key
   --capability    Capability enrolled Stations inherit (repeatable):
                   host_monitoring, private_relay
+  --private-region
+                  Private region whose checks the enrolled Stations run
+                  (e.g., prv-nyc-office; with --capability private_relay)
   --mode          Key class: standard (default, 100-use cap) or fleet
                   (10,000-use cap — sized for a DaemonSet)
   --max-uses      Explicit enrollment cap override (1-50000)
@@ -70,6 +76,9 @@ explicitly rather than relying on the fleet default.
 Examples:
   # Mint a standard host-monitoring key
   stackeye enrollment-key create --name "VM rollout" --capability host_monitoring
+
+  # Mint a key for a Station that runs the checks of a private region
+  stackeye enrollment-key create --name "NYC office" --capability private_relay --private-region prv-nyc-office
 
   # Mint a fleet key for a large DaemonSet
   stackeye enrollment-key create --name "prod DaemonSet" --capability host_monitoring --mode fleet
@@ -89,6 +98,7 @@ Examples:
 
 	cmd.Flags().StringVar(&flags.name, "name", "", "human-readable label for the key")
 	cmd.Flags().StringArrayVar(&flags.capability, "capability", nil, "capability enrolled Stations inherit (repeatable): host_monitoring, private_relay")
+	cmd.Flags().StringVar(&flags.privateRegion, "private-region", "", "private region whose checks the enrolled Stations run (e.g., prv-nyc-office; needs --capability private_relay)")
 	cmd.Flags().StringVar(&flags.mode, "mode", "", "key class: standard (default) or fleet")
 	cmd.Flags().IntVar(&flags.maxUses, "max-uses", 0, "explicit enrollment cap override (1-50000)")
 	cmd.Flags().IntVar(&flags.ttlSeconds, "ttl-seconds", 0, "explicit expiry override in seconds from now")
@@ -113,11 +123,16 @@ func runEnrollmentKeyCreate(ctx context.Context, flags *enrollmentKeyCreateFlags
 		return fmt.Errorf("--unbounded cannot be combined with --max-uses/--ttl-seconds")
 	}
 
+	if flags.privateRegion != "" && !slices.Contains(flags.capability, "private_relay") {
+		return fmt.Errorf("--private-region needs --capability private_relay")
+	}
+
 	req := client.CreateEnrollmentKeyRequest{
-		Name:          flags.name,
-		CapabilitySet: flags.capability,
-		Mode:          client.EnrollmentKeyMode(flags.mode),
-		Unbounded:     flags.unbounded,
+		PrivateRegionID: flags.privateRegion,
+		Name:            flags.name,
+		CapabilitySet:   flags.capability,
+		Mode:            client.EnrollmentKeyMode(flags.mode),
+		Unbounded:       flags.unbounded,
 	}
 	if flags.maxUses > 0 {
 		req.MaxUses = &flags.maxUses
@@ -133,6 +148,9 @@ func runEnrollmentKeyCreate(ctx context.Context, flags *enrollmentKeyCreateFlags
 		}
 		if len(flags.capability) > 0 {
 			details = append(details, "Capabilities", fmt.Sprintf("%v", flags.capability))
+		}
+		if flags.privateRegion != "" {
+			details = append(details, "Private Region", flags.privateRegion)
 		}
 		if flags.unbounded {
 			details = append(details, "Unbounded", "true")

@@ -11,18 +11,16 @@ func NewPrivateRegionCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "private-region",
 		Short: "Manage private monitoring regions",
-		Long: `Manage private monitoring regions (org-owned self-hosted appliances).
+		Long: `Manage private monitoring regions (checks from inside your own network).
 
 Private regions run StackEye probe checks inside your own infrastructure,
-such as corporate data centers or VPCs. Each region registers as a
-self-hosted appliance and authenticates with a bootstrap key.
+such as corporate data centers or VPCs. A Station on your side runs the checks
+of a region. It joins the region with an enrollment key.
 
 Commands:
   list    List all private regions
   get     Get details of a specific private region
-  create      Create a new private region
-  rotate-key  Rotate the bootstrap key for a private region
-  revoke      Revoke a single bootstrap key
+  create  Create a new private region
 
 Examples:
   # List all private regions
@@ -35,11 +33,8 @@ Examples:
   # Get a private region by ID
   stackeye private-region get --id prv-nyc-office
 
-  # Rotate bootstrap keys for a region
-  stackeye private-region rotate-key --id prv-nyc-office
-
-  # Revoke a single bootstrap key
-  stackeye private-region revoke --region-id prv-nyc-office --key-id <uuid>`,
+  # Create an enrollment key for a Station in the region
+  stackeye enrollment-key create --capability private_relay --private-region prv-nyc-office`,
 		Aliases: []string{"pr", "private-regions"},
 	}
 
@@ -47,8 +42,8 @@ Examples:
 	cmd.AddCommand(NewPrivateRegionListCmd())
 	cmd.AddCommand(NewPrivateRegionGetCmd())
 	cmd.AddCommand(NewPrivateRegionCreateCmd())
-	cmd.AddCommand(NewPrivateRegionRotateCmd())
-	cmd.AddCommand(NewPrivateRegionRevokeCmd())
+	cmd.AddCommand(newRemovedRegionKeyCmd("rotate-key", "stackeye enrollment-key rotate", "rotate"))
+	cmd.AddCommand(newRemovedRegionKeyCmd("revoke", "stackeye enrollment-key revoke"))
 
 	return cmd
 }

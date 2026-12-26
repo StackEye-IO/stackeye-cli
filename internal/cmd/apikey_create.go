@@ -4,6 +4,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/StackEye-IO/stackeye-cli/internal/api"
@@ -42,7 +43,9 @@ Required Flags:
   --name       Human-readable name for the API key
 
 Optional Flags:
-  --permissions   Comma-separated permissions (e.g., "read:probes,write:probes")
+  --permissions   Comma-separated permissions as resource:action
+                  (e.g., "probes:read,probes:write"). Without any, the key
+                  can do almost nothing
   --expires-in    Duration until expiration (e.g., "30d", "90d", "1y")
 
 Security Best Practices:
@@ -53,17 +56,17 @@ Security Best Practices:
   - Revoke keys immediately if they may have been compromised
 
 Examples:
-  # Create a basic API key
-  stackeye api-key create --name "CI Pipeline"
+  # Create a key that can manage probes
+  stackeye api-key create --name "CI Pipeline" --permissions "probes:read,probes:write"
 
-  # Create a key with specific permissions
-  stackeye api-key create --name "Read-Only Dashboard" --permissions "read:probes,read:alerts"
+  # Create a read-only key
+  stackeye api-key create --name "Read-Only Dashboard" --permissions "probes:read,alerts:read"
 
   # Create a key that expires in 90 days
-  stackeye api-key create --name "Contractor Access" --expires-in 90d
+  stackeye api-key create --name "Contractor Access" --permissions "probes:read" --expires-in 90d
 
   # Create a key with JSON output for scripting
-  stackeye api-key create --name "Deploy Script" -o json`,
+  stackeye api-key create --name "Deploy Script" --permissions "probes:write" -o json`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runAPIKeyCreate(cmd.Context(), flags)
 		},
@@ -77,7 +80,7 @@ Examples:
 	}
 
 	// Optional flags
-	cmd.Flags().StringVar(&flags.permissions, "permissions", "", "comma-separated permissions (e.g., read:probes,write:probes)")
+	cmd.Flags().StringVar(&flags.permissions, "permissions", "", apiKeyPermissionsHelp)
 	cmd.Flags().StringVar(&flags.expiresIn, "expires-in", "", "duration until expiration (e.g., 30d, 90d, 1y)")
 
 	return cmd
@@ -85,10 +88,15 @@ Examples:
 
 // runAPIKeyCreate executes the api-key create command logic.
 func runAPIKeyCreate(ctx context.Context, flags *apiKeyCreateFlags) error {
+	permissions, err := apiKeyPermissionsJSON(flags.permissions)
+	if err != nil {
+		return err
+	}
+
 	// Build the request
 	req := &client.CreateAPIKeyRequest{
 		Name:        flags.name,
-		Permissions: flags.permissions,
+		Permissions: permissions,
 	}
 
 	// Parse expiration duration if provided
@@ -129,6 +137,10 @@ func runAPIKeyCreate(ctx context.Context, flags *apiKeyCreateFlags) error {
 	result, err := client.CreateAPIKey(reqCtx, apiClient, req)
 	if err != nil {
 		return fmt.Errorf("failed to create API key: %w", err)
+	}
+
+	if permissions == "" {
+		fmt.Fprintln(os.Stderr, "Note: this key has no permissions, so the API refuses almost everything it asks for. Use --permissions to grant some.")
 	}
 
 	// Print warning and the created key

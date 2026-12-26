@@ -131,6 +131,17 @@ Use 'stackeye probe get {probe_id}' to view status.
 - **Regions**: Where checks run from (default: all active regions)
 - **Status**: Initially "pending" until the first check completes
 
+### Device or Service
+
+Every probe belongs to one device or one service. If you name neither, a new service is created and named after the probe. Outage alerts are grouped by service. To let probes share a service, or to choose a device, use `--service` or `--device` with a name or an ID:
+
+```bash
+stackeye probe create \
+  --name "Checkout" \
+  --url https://shop.example.com/checkout \
+  --service "Web shop"
+```
+
 ### Probe Options
 
 You can customize your probe with additional options:

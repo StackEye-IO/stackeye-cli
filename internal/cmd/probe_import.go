@@ -27,6 +27,10 @@ type probeImportFlags struct {
 	file   string
 	format string
 	dryRun bool
+
+	// Owner of the probes that name none in the file (at most one)
+	device  string
+	service string
 }
 
 // probeImportResult tracks the outcome of an import operation.
@@ -55,6 +59,13 @@ Duplicate Detection:
   Before creating each probe, the import checks for an existing probe with
   the same name. If a duplicate is found, the probe is skipped and reported.
 
+Device or Service:
+  Every probe belongs to one device or one service. An entry in the file may
+  name it with "device" or "service" (name or ID). --device or --service sets it
+  for the entries that name neither. Without any of these, a new service is
+  created for each probe and named after it. "probe export" doesn't write the
+  device or service.
+
 Supported Formats:
   yaml    YAML format (.yaml, .yml extensions)
   json    JSON format (.json extension)
@@ -69,6 +80,9 @@ Examples:
   # Preview what would be imported without creating
   stackeye probe import --file probes.yaml --dry-run
 
+  # Import for one service
+  stackeye probe import --file probes.yaml --service "Web shop"
+
   # Specify format explicitly
   stackeye probe import --file probes.txt --format yaml`,
 		Aliases: []string{"imp"},
@@ -80,6 +94,8 @@ Examples:
 	cmd.Flags().StringVarP(&flags.file, "file", "f", "", "input file path (required)")
 	cmd.Flags().StringVar(&flags.format, "format", "", "input format: yaml, json (auto-detected from extension if omitted)")
 	cmd.Flags().BoolVar(&flags.dryRun, "dry-run", false, "preview import without creating probes")
+	cmd.Flags().StringVar(&flags.device, "device", "", probeDeviceHelp)
+	cmd.Flags().StringVar(&flags.service, "service", "", probeServiceHelp)
 	_ = cmd.MarkFlagRequired("file")
 
 	return cmd
@@ -87,6 +103,10 @@ Examples:
 
 // runProbeImport executes the probe import command logic.
 func runProbeImport(ctx context.Context, flags *probeImportFlags) error {
+	if err := checkProbeOwner("--device", flags.device, "--service", flags.service); err != nil {
+		return err
+	}
+
 	// Detect format from file extension if not specified
 	format, err := resolveImportFormat(flags.file, flags.format)
 	if err != nil {
@@ -106,6 +126,13 @@ func runProbeImport(ctx context.Context, flags *probeImportFlags) error {
 	// Validate all configs before making any API calls
 	if err := validateProbeConfigs(configs); err != nil {
 		return err
+	}
+
+	// The flags apply to the probes that name no device or service themselves
+	for i := range configs {
+		if configs[i].Device == "" && configs[i].Service == "" {
+			configs[i].Device, configs[i].Service = flags.device, flags.service
+		}
 	}
 
 	// In dry-run mode, show what would be imported and exit
@@ -133,6 +160,12 @@ func runProbeImport(ctx context.Context, flags *probeImportFlags) error {
 	result := &probeImportResult{
 		Total: len(configs),
 	}
+	fail := func(name string, err error) {
+		result.Failed = append(result.Failed, name)
+		result.Errors = append(result.Errors, fmt.Sprintf("%s: %v", name, err))
+		fmt.Fprintf(os.Stderr, "Failed %q: %v\n", name, err)
+	}
+	owners := &probeOwners{client: apiClient}
 
 	for i := range configs {
 		cfg := &configs[i]
@@ -146,13 +179,20 @@ func runProbeImport(ctx context.Context, flags *probeImportFlags) error {
 
 		// Convert and create
 		req := convertExportConfigToCreateRequest(cfg)
-		probe, err := client.CreateProbe(reqCtx, apiClient, req)
+		owner, err := owners.resolve(reqCtx, cfg.Device, cfg.Service, cfg.Name)
 		if err != nil {
-			result.Failed = append(result.Failed, cfg.Name)
-			result.Errors = append(result.Errors, fmt.Sprintf("%s: %v", cfg.Name, err))
-			fmt.Fprintf(os.Stderr, "Failed %q: %v\n", cfg.Name, err)
+			fail(cfg.Name, err)
 			continue
 		}
+		owner.apply(req)
+
+		probe, err := client.CreateProbe(reqCtx, apiClient, req)
+		if err != nil {
+			fail(cfg.Name, err)
+			owner.cleanUp(ctx, apiClient, err, os.Stderr)
+			continue
+		}
+		owner.printNote(os.Stderr)
 
 		result.Created = append(result.Created, probe.Name)
 		// Track the newly created name to prevent duplicates within the same import
@@ -218,6 +258,9 @@ func validateProbeConfigs(configs []probeExportConfig) error {
 		if cfg.URL == "" {
 			return fmt.Errorf("probe %q (index %d): url is required", cfg.Name, i)
 		}
+		if err := checkProbeOwner("device", cfg.Device, "service", cfg.Service); err != nil {
+			return fmt.Errorf("probe %q (index %d): %w", cfg.Name, i, err)
+		}
 		if cfg.CheckType == "" {
 			return fmt.Errorf("probe %q (index %d): check_type is required", cfg.Name, i)
 		}
@@ -270,6 +313,7 @@ func printDryRunSummary(configs []probeExportConfig) error {
 		}
 		fmt.Fprintf(os.Stderr, "  %d. %s\n     URL: %s\n     Type: %s | Method: %s | Interval: %ds\n",
 			i+1, cfg.Name, cfg.URL, cfg.CheckType, method, cfg.IntervalSeconds)
+		fmt.Fprintf(os.Stderr, "     Belongs to: %s\n", probeOwnerText(cfg.Device, cfg.Service))
 		if len(cfg.Regions) > 0 {
 			fmt.Fprintf(os.Stderr, "     Regions: %s\n", strings.Join(cfg.Regions, ", "))
 		}

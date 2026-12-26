@@ -30,8 +30,8 @@ func NewPrivateRegionCreateCmd() *cobra.Command {
 		Long: `Create a new private monitoring region for the current organization.
 
 The region ID is derived as prv-{slug} and must be globally unique.
-After creation, generate a bootstrap key via the web UI or CLI before
-the appliance can connect.
+After creation, create an enrollment key for the region and install a Station with
+it. The region runs checks once the Station has joined.
 
 Slug rules:
   - 1 to 15 characters
@@ -143,7 +143,7 @@ func printPrivateRegionCreated(r *client.PrivateRegion) {
 	fmt.Printf("  Status:       %s\n", r.Status)
 	fmt.Println()
 	fmt.Println("  Next steps:")
-	fmt.Printf("    Generate a bootstrap key: stackeye private-region rotate-key --id %s\n", r.ID)
-	fmt.Println("    Install the key on your appliance before it can connect.")
+	fmt.Println("    Create an enrollment key, then install a Station with it:")
+	fmt.Printf("    stackeye enrollment-key create --capability private_relay --private-region %s\n", r.ID)
 	fmt.Println()
 }

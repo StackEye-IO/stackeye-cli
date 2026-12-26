@@ -106,3 +106,12 @@ func TestEnrollmentKeyCreateCmd_ValidModes(t *testing.T) {
 		}
 	}
 }
+
+func TestRunEnrollmentKeyCreate_PrivateRegionNeedsRelay(t *testing.T) {
+	err := runEnrollmentKeyCreate(context.Background(), &enrollmentKeyCreateFlags{
+		capability: []string{"host_monitoring"}, privateRegion: "prv-nyc-office",
+	})
+	if err == nil || !strings.Contains(err.Error(), "--private-region needs --capability private_relay") {
+		t.Errorf("unexpected error: %v", err)
+	}
+}

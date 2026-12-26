@@ -4,6 +4,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -33,7 +34,8 @@ The wizard helps you configure:
   5. Check interval and timeout
   6. SSL certificate monitoring
   7. Content validation (keyword or JSONPath)
-  8. Optional test before saving
+  8. The device or service the probe belongs to
+  9. Optional test before saving
 
 For non-interactive environments, use the probe create command instead:
   stackeye probe create --name "My Probe" --url https://example.com
@@ -130,6 +132,12 @@ func runProbeWizard(ctx context.Context) error {
 			Run:         stepProbeName,
 		},
 		&interactive.Step{
+			Name:        "owner",
+			Title:       "Device or Service",
+			Description: "Every probe belongs to one device or one service",
+			Run:         stepProbeOwner,
+		},
+		&interactive.Step{
 			Name:        "test-probe",
 			Title:       "Test Probe",
 			Description: "Test your probe configuration before saving",
@@ -173,6 +181,8 @@ func runProbeWizardNonInteractive() error {
 	fmt.Println("  --url        Target URL to monitor")
 	fmt.Println()
 	fmt.Println("Common options:")
+	fmt.Println("  --service             Service the probe belongs to (name or ID)")
+	fmt.Println("  --device              Device the probe belongs to (name or ID)")
 	fmt.Println("  --check-type          Check type: http, ping, tcp, dns_resolve (default: http)")
 	fmt.Println("  --method              HTTP method: GET, POST, etc. (default: GET)")
 	fmt.Println("  --interval            " + probeIntervalHelp)
@@ -684,6 +694,48 @@ func stepTestProbe(ctx context.Context, wiz *interactive.Wizard) error {
 	return nil
 }
 
+// stepProbeOwner asks which device or service the probe belongs to.
+func stepProbeOwner(ctx context.Context, wiz *interactive.Wizard) error {
+	apiClient, ok := wiz.GetData("apiClient").(*client.Client)
+	if !ok || apiClient == nil {
+		return fmt.Errorf("internal error: API client not available")
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, probeWizardTimeout)
+	defer cancel()
+
+	choices, err := probeOwnerChoices(reqCtx, apiClient)
+	if err != nil {
+		return err
+	}
+	chosen := choices[0]
+	if len(choices) > 1 {
+		labels := make([]string, len(choices))
+		for i, choice := range choices {
+			labels[i] = choice.label
+		}
+		selected, err := interactive.AskSelect(&interactive.SelectPromptOptions{
+			Message:  "Which device or service does this probe belong to?",
+			Options:  labels,
+			Default:  labels[0],
+			PageSize: 10,
+		})
+		if err != nil {
+			return err
+		}
+		for _, choice := range choices {
+			if choice.label == selected {
+				chosen = choice
+			}
+		}
+	}
+
+	wiz.SetData("ownerDevice", chosen.device)
+	wiz.SetData("ownerService", chosen.service)
+	wiz.SetData("ownerLabel", chosen.label)
+	fmt.Printf("  %s\n", chosen.label)
+	return nil
+}
+
 // stepCreateProbe creates the probe.
 func stepCreateProbe(ctx context.Context, wiz *interactive.Wizard) error {
 	// Print summary
@@ -692,6 +744,7 @@ func stepCreateProbe(ctx context.Context, wiz *interactive.Wizard) error {
 	fmt.Printf("  Name:     %s\n", wiz.GetDataString("probeName"))
 	fmt.Printf("  Type:     %s\n", wiz.GetDataString("checkType"))
 	fmt.Printf("  Target:   %s\n", wiz.GetDataString("target"))
+	fmt.Printf("  Owner:    %s\n", wiz.GetDataString("ownerLabel"))
 	fmt.Printf("  Interval: %s\n", probeIntervalText(wiz.GetDataInt("intervalSeconds")))
 	fmt.Printf("  Timeout:  %d seconds\n", wiz.GetDataInt("timeoutSeconds"))
 
@@ -738,13 +791,24 @@ func stepCreateProbe(ctx context.Context, wiz *interactive.Wizard) error {
 	reqCtx, cancel := context.WithTimeout(ctx, probeWizardTimeout)
 	defer cancel()
 
+	owner, err := resolveProbeOwner(reqCtx, apiClient, wiz.GetDataString("ownerDevice"), wiz.GetDataString("ownerService"), req.Name)
+	if err != nil {
+		fmt.Println(" failed")
+		return err
+	}
+	owner.apply(req)
+
 	probe, err := client.CreateProbe(reqCtx, apiClient, req)
 	if err != nil {
 		fmt.Println(" failed")
+		owner.cleanUp(ctx, apiClient, err, os.Stdout)
 		return fmt.Errorf("failed to create probe: %w", err)
 	}
 
 	fmt.Println(" done")
+	if owner.note != "" {
+		fmt.Printf("  %s\n", owner.note)
+	}
 
 	wiz.SetData("createdProbe", probe)
 	wiz.SetData("probeCreated", true)

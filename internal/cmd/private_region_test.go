@@ -45,7 +45,7 @@ func TestNewPrivateRegionCmd_Long(t *testing.T) {
 	cmd := NewPrivateRegionCmd()
 	long := cmd.Long
 
-	keywords := []string{"private", "region", "bootstrap", "appliance"}
+	keywords := []string{"private", "region", "station", "enrollment key"}
 	for _, kw := range keywords {
 		if !strings.Contains(strings.ToLower(long), kw) {
 			t.Errorf("expected Long description to mention %q", kw)

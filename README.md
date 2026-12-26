@@ -471,7 +471,7 @@ jobs:
 | `stackeye agent register` | Register a new self-hosted agent |
 | `stackeye private-region list` | List all private monitoring regions |
 | `stackeye private-region create` | Create a new private monitoring region |
-| `stackeye private-region rotate-key <id>` | Rotate the bootstrap key for a private region |
+| `stackeye enrollment-key create` | Create a key that lets a Station join, also for a private region |
 | `stackeye billing status` | Show current billing status |
 | `stackeye billing usage` | Show current resource usage against plan limits |
 | `stackeye billing invoices` | List billing invoices |

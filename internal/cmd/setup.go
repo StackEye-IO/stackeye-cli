@@ -341,13 +341,22 @@ func createNonInteractiveProbe(ctx context.Context, flags *setupFlags, apiKey st
 		SSLExpiryThresholdDays: 14,
 	}
 
+	owner, err := resolveProbeOwner(createCtx, c, "", "", flags.probeName)
+	if err != nil {
+		fmt.Println(" failed")
+		return err
+	}
+	owner.apply(req)
+
 	probe, err := client.CreateProbe(createCtx, c, req)
 	if err != nil {
 		fmt.Println(" failed")
+		owner.cleanUp(ctx, c, err, os.Stdout)
 		return fmt.Errorf("failed to create probe: %w", err)
 	}
 
 	fmt.Println(" done")
+	owner.printNote(os.Stdout)
 	fmt.Printf("Probe created: %s\n", probe.Name)
 	fmt.Printf("  ID:       %s\n", probe.ID)
 	fmt.Printf("  URL:      %s\n", flags.probeURL)
@@ -780,13 +789,24 @@ func stepFirstProbe(ctx context.Context, wiz *interactive.Wizard) error {
 		SSLExpiryThresholdDays: 14,
 	}
 
+	owner, err := resolveProbeOwner(createCtx, c, "", "", probeName)
+	if err != nil {
+		fmt.Println(" failed")
+		return err
+	}
+	owner.apply(req)
+
 	probe, err := client.CreateProbe(createCtx, c, req)
 	if err != nil {
 		fmt.Println(" failed")
+		owner.cleanUp(ctx, c, err, os.Stdout)
 		return fmt.Errorf("failed to create probe: %w", err)
 	}
 
 	fmt.Println(" done")
+	if owner.note != "" {
+		fmt.Printf("  %s\n", owner.note)
+	}
 	fmt.Printf("\n  Probe created: %s\n", probe.Name)
 	fmt.Printf("  ID: %s\n", probe.ID)
 	fmt.Printf("  Monitoring: %s\n", probeURL)
