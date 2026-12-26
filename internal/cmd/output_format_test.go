@@ -34,25 +34,33 @@ func TestJSONOutput(t *testing.T) {
 		"probe deps tree": func() error { return runProbeDepsTreeCmd(t.Context(), id, "", true) },
 	} {
 		t.Run(name, func(t *testing.T) {
-			stdout := os.Stdout
-			r, w, err := os.Pipe()
-			if err != nil {
-				t.Fatal(err)
-			}
-			os.Stdout = w
-			err = run()
-			os.Stdout = stdout
-			_ = w.Close()
-			if err != nil {
-				t.Fatal(err)
-			}
-			got, err := io.ReadAll(r)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !json.Valid(got) {
+			got := captureOutput(t, func() {
+				if err := run(); err != nil {
+					t.Error(err)
+				}
+			})
+			if !json.Valid([]byte(got)) {
 				t.Fatalf("output is not JSON:\n%s", got)
 			}
 		})
 	}
+}
+
+// captureOutput returns what run prints on standard output.
+func captureOutput(t *testing.T, run func()) string {
+	t.Helper()
+	stdout := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = w
+	defer func() { os.Stdout = stdout }()
+	run()
+	_ = w.Close()
+	got, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(got)
 }

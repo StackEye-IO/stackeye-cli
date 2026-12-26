@@ -410,9 +410,9 @@ jobs:
 
 | Command | Description |
 |---------|-------------|
-| `stackeye org list` | List accessible organizations |
-| `stackeye org get` | Get current organization details |
-| `stackeye org switch <id>` | Switch to a different organization |
+| `stackeye org list` | List the organizations you are logged in to |
+| `stackeye org get` | Show the organization of the API key in use |
+| `stackeye org switch <id\|name>` | Switch to a different organization |
 | `stackeye dashboard` | Display dashboard overview |
 | `stackeye region list` | List available monitoring regions |
 | `stackeye region status` | Show health status of monitoring regions |

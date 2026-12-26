@@ -36,19 +36,6 @@ func TestNewOrgListCmd(t *testing.T) {
 	}
 }
 
-// TestNewOrgListCmd_HelpContainsRoles verifies that the help text explains user roles.
-func TestNewOrgListCmd_HelpContainsRoles(t *testing.T) {
-	cmd := NewOrgListCmd()
-
-	// Verify all roles are documented
-	roles := []string{"owner", "admin", "member", "viewer"}
-	for _, role := range roles {
-		if !strings.Contains(cmd.Long, role) {
-			t.Errorf("expected Long description to document role %q", role)
-		}
-	}
-}
-
 // TestNewOrgListCmd_HelpContainsExamples verifies that usage examples are provided.
 func TestNewOrgListCmd_HelpContainsExamples(t *testing.T) {
 	cmd := NewOrgListCmd()

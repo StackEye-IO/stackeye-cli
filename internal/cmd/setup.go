@@ -38,13 +38,13 @@ func NewSetupCmd() *cobra.Command {
 		Long: `Interactive setup wizard that guides you through initial StackEye CLI configuration.
 
 The setup wizard helps first-time users get started quickly by:
-  1. Authenticating with your StackEye account (if not already logged in)
-  2. Selecting an organization (if you belong to multiple)
-  3. Optionally creating your first monitoring probe
+  1. Authenticating with your StackEye account (if not already logged in).
+     If you belong to several organizations, choose one in the browser
+  2. Optionally creating your first monitoring probe
 
 For scripted or non-interactive environments, use the individual commands:
   stackeye login              Authenticate with StackEye
-  stackeye org list           List your organizations
+  stackeye org list           List the organizations you are logged in to
   stackeye org switch <name>  Switch to a different organization
   stackeye probe create       Create a monitoring probe
 
@@ -128,13 +128,6 @@ func runSetup(ctx context.Context, flags *setupFlags) error {
 			Description: "Sign in to your StackEye account",
 			Run:         stepAuthentication,
 			Skip:        skipIfAuthenticated,
-		},
-		&interactive.Step{
-			Name:        "organization",
-			Title:       "Organization Selection",
-			Description: "Choose which organization to work with",
-			Run:         stepOrganization,
-			Skip:        skipIfSingleOrg,
 		},
 		&interactive.Step{
 			Name:        "first-probe",
@@ -563,137 +556,29 @@ func skipIfAuthenticated(wiz *interactive.Wizard) bool {
 		return false // Not authenticated, don't skip
 	}
 
-	// Check if any context uses this API URL and has valid credentials
-	for name, ctx := range cfg.Contexts {
-		if ctx.APIURL == apiURL && ctx.APIKey != "" {
-			// Store existing auth info
-			wiz.SetData("authenticated", true)
-			wiz.SetData("apiKey", ctx.APIKey)
-			wiz.SetData("orgID", ctx.OrganizationID)
-			wiz.SetData("orgName", ctx.OrganizationName)
-			wiz.SetData("contextName", name)
-
-			fmt.Printf("Already authenticated as: %s (context: %s)\n\n", ctx.OrganizationName, name)
-			return true
+	// Look for a context with this API URL whose key still works, the current one first.
+	for _, name := range append([]string{cfg.CurrentContext}, cfg.ContextNames()...) {
+		saved, err := cfg.GetContext(name)
+		if err != nil || saved == nil || saved.APIURL != apiURL || saved.APIKey == "" {
+			continue
 		}
-	}
 
-	return false
-}
-
-// stepOrganization handles organization selection.
-func stepOrganization(ctx context.Context, wiz *interactive.Wizard) error {
-	apiKey := wiz.GetDataString("apiKey")
-	apiURL := wiz.GetDataString("apiURL")
-	if apiURL == "" {
-		apiURL = auth.DefaultAPIURL
-	}
-
-	// Get API client
-	c := client.New(apiKey, apiURL)
-
-	// List organizations
-	listCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-
-	orgsResp, err := client.ListOrganizations(listCtx, c)
-	if err != nil {
-		return fmt.Errorf("failed to list organizations: %w", err)
-	}
-
-	if len(orgsResp.Organizations) == 0 {
-		fmt.Println("  No organizations found. You may need to create one via the web UI.")
-		return nil
-	}
-
-	if len(orgsResp.Organizations) == 1 {
-		org := orgsResp.Organizations[0]
-		wiz.SetData("selectedOrgID", org.ID)
-		wiz.SetData("selectedOrgName", org.Name)
-		fmt.Printf("  Using organization: %s\n", org.Name)
-		return nil
-	}
-
-	// Multiple orgs - let user select
-	options := make([]string, len(orgsResp.Organizations))
-	orgMap := make(map[string]client.Organization)
-	var currentOrgName string
-
-	for i, org := range orgsResp.Organizations {
-		label := org.Name
-		if org.IsCurrent {
-			label = fmt.Sprintf("%s (current)", org.Name)
-			currentOrgName = org.Name
-		}
-		options[i] = label
-		orgMap[label] = org
-	}
-
-	selected, err := interactive.AskSelect(&interactive.SelectPromptOptions{
-		Message:  "Select an organization:",
-		Options:  options,
-		Default:  currentOrgName,
-		PageSize: 10,
-	})
-	if err != nil {
-		return err
-	}
-
-	// Find the selected org
-	selectedOrg := orgMap[selected]
-	wiz.SetData("selectedOrgID", selectedOrg.ID)
-	wiz.SetData("selectedOrgName", selectedOrg.Name)
-
-	// Update config if different from current
-	if !selectedOrg.IsCurrent {
-		cfg, err := loadSetupConfig()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		org, err := keyOrganization(ctx, newCredentialClient(saved.APIKey, apiURL))
+		cancel()
 		if err != nil {
-			return fmt.Errorf("failed to load config: %w", err)
+			fmt.Printf("The saved login of context %s cannot be used: %v\n", name, err)
+			continue
 		}
 
-		currentCtx, err := cfg.GetCurrentContext()
-		if err == nil {
-			currentCtx.OrganizationID = selectedOrg.ID
-			currentCtx.OrganizationName = selectedOrg.Name
-			if err := saveSetupConfig(cfg); err != nil {
-				return fmt.Errorf("failed to save config: %w", err)
-			}
-		}
-	}
+		// Store existing auth info
+		wiz.SetData("authenticated", true)
+		wiz.SetData("apiKey", saved.APIKey)
+		wiz.SetData("orgID", org.OrganizationID)
+		wiz.SetData("orgName", org.OrganizationName)
+		wiz.SetData("contextName", name)
 
-	fmt.Printf("\n  Selected: %s\n", selectedOrg.Name)
-	return nil
-}
-
-// skipIfSingleOrg checks if user has only one organization.
-func skipIfSingleOrg(wiz *interactive.Wizard) bool {
-	// If we haven't authenticated yet, don't skip (we'll handle this in the step)
-	if !wiz.GetDataBool("authenticated") {
-		return false
-	}
-
-	apiKey := wiz.GetDataString("apiKey")
-	apiURL := wiz.GetDataString("apiURL")
-	if apiURL == "" {
-		apiURL = auth.DefaultAPIURL
-	}
-
-	c := client.New(apiKey, apiURL)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	orgsResp, err := client.ListOrganizations(ctx, c)
-	if err != nil {
-		return false // Don't skip on error
-	}
-
-	// Skip if only one org (already selected during auth)
-	if len(orgsResp.Organizations) <= 1 {
-		if len(orgsResp.Organizations) == 1 {
-			org := orgsResp.Organizations[0]
-			wiz.SetData("selectedOrgID", org.ID)
-			wiz.SetData("selectedOrgName", org.Name)
-		}
+		fmt.Printf("Already authenticated as: %s (context: %s)\n\n", org.OrganizationName, name)
 		return true
 	}
 
@@ -838,9 +723,6 @@ func printSetupSummary(wiz *interactive.Wizard) {
 	}
 	if orgName := wiz.GetDataString("orgName"); orgName != "" {
 		fmt.Printf("Organization: %s\n", orgName)
-	}
-	if selectedOrg := wiz.GetDataString("selectedOrgName"); selectedOrg != "" && selectedOrg != wiz.GetDataString("orgName") {
-		fmt.Printf("Working Org:  %s\n", selectedOrg)
 	}
 
 	// Probe info

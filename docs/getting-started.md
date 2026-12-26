@@ -461,14 +461,18 @@ stackeye probe get "My Website" -o json
 
 ### Multiple Organizations
 
-If you have access to multiple organizations:
+An API key belongs to one organization. If you have access to several, log in
+once for each of them and choose the organization in the browser:
 
 ```bash
-# List available organizations
+# Add another organization
+stackeye login
+
+# List the organizations you are logged in to
 stackeye org list
 
 # Switch organizations
-stackeye org switch {org_id}
+stackeye org switch "{org_name}"
 
 # Or use contexts for quick switching
 stackeye context list

@@ -231,9 +231,14 @@ func runConfigSetKey(flags *configSetKeyFlags, args []string) error {
 
 	// Verify API key if requested
 	if flags.verify {
-		if err := verifyAPIKey(apiKey, ctx.APIURL); err != nil {
+		verified, err := verifyAPIKey(apiKey, ctx.APIURL)
+		if err != nil {
 			return err
 		}
+		ctx.OrganizationID, ctx.OrganizationName = verified.OrganizationID, verified.OrganizationName
+	} else if ctx.APIKey != apiKey {
+		// The new key can belong to another organization.
+		ctx.OrganizationID, ctx.OrganizationName = "", ""
 	}
 
 	// Set the API key
@@ -288,7 +293,7 @@ func getAPIKey(args []string) (string, error) {
 }
 
 // verifyAPIKey validates the API key by making a test API call.
-func verifyAPIKey(apiKey, apiURL string) error {
+func verifyAPIKey(apiKey, apiURL string) (*client.CLIVerifyResponse, error) {
 	fmt.Print("Verifying API key... ")
 
 	// Use default API URL if not set
@@ -298,18 +303,18 @@ func verifyAPIKey(apiKey, apiURL string) error {
 
 	// Create client with verbosity options
 	opts := api.GetClientOptions()
-	c := client.New(apiKey, apiURL, opts...)
+	c := newCredentialClient(apiKey, apiURL, opts...)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	userResp, err := client.GetCurrentUser(ctx, c)
+	verified, err := keyOrganization(ctx, c)
 	if err != nil {
 		fmt.Println("failed")
-		return fmt.Errorf("API key verification failed: %w", err)
+		return nil, fmt.Errorf("API key verification failed: %w", err)
 	}
 
 	fmt.Println("valid")
-	fmt.Printf("  Authenticated as: %s (%s)\n", userResp.User.GetDisplayName(), userResp.User.Email)
+	fmt.Printf("  Organization: %s\n", verified.OrganizationName)
 
-	return nil
+	return verified, nil
 }

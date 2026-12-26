@@ -32,6 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `org list`, `org get` and `org switch` work with API keys again. An API key belongs to one organization, so they show and change between the organizations you are logged in to
+- `setup` takes the organization you choose in the browser and no longer asks for one
+- `config set-key` saves the organization of the new key with `--verify`, and otherwise removes the saved one, which may be a different organization
 - `probe create`, `probe import`, `probe wizard` and `setup` check every 60 seconds when you set no interval, or at your plan's minimum if that is longer. Before, they always asked for 60 seconds, which some plans refuse
 - Check intervals can be 15 to 300 seconds, as the API accepts. The commands refused 15 and offered up to 3600
 - `team invitations` and `team invite`: the invitation code is no longer shown

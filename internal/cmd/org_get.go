@@ -3,7 +3,9 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/StackEye-IO/stackeye-cli/internal/api"
@@ -16,48 +18,36 @@ import (
 const orgGetTimeout = 30 * time.Second
 
 // OrgDetail combines organization info with billing and usage details.
+// Plan and usage are left out when the API key may not read them.
 type OrgDetail struct {
-	// Basic organization info
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Slug      string `json:"slug"`
-	Role      string `json:"role"`
-	IsCurrent bool   `json:"is_current"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
 
 	// Plan and billing info
-	Plan          string  `json:"plan"`
-	PlanStatus    string  `json:"plan_status"`
+	Plan          string  `json:"plan,omitempty"`
+	PlanStatus    string  `json:"plan_status,omitempty"`
 	TrialEndsAt   *string `json:"trial_ends_at,omitempty"`
 	NextBillingAt *string `json:"next_billing_at,omitempty"`
 
 	// Usage and limits
-	MonitorCount    int `json:"monitor_count"`
-	MonitorLimit    int `json:"monitor_limit"`
-	TeamMemberCount int `json:"team_member_count"`
-	TeamMemberLimit int `json:"team_member_limit"`
+	MonitorCount    *int `json:"monitor_count,omitempty"`
+	MonitorLimit    *int `json:"monitor_limit,omitempty"`
+	TeamMemberCount *int `json:"team_member_count,omitempty"`
+	TeamMemberLimit *int `json:"team_member_limit,omitempty"`
 }
 
 // NewOrgGetCmd creates and returns the org get subcommand.
 func NewOrgGetCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "get [id|slug]",
+		Use:   "get [id|name]",
 		Short: "Get organization details",
-		Long: `Get detailed information about an organization.
+		Long: `Get detailed information about the organization of your API key.
 
-Shows organization settings, plan limits, current usage, and team member count.
-If no ID or slug is provided, shows details for the current active organization.
+Shows the organization, its plan, plan limits and current usage. Plan and usage
+need an API key with the billing:read permission; without it they are left out.
 
-The command accepts either the organization UUID or its URL-friendly slug.
-
-Roles:
-  owner    Full control including billing and deletion
-  admin    Manage team members and all resources
-  member   Create and manage probes, alerts, channels
-  viewer   Read-only access to all resources
-
-Plan Limits:
-  - Monitor count: Number of probes/monitors you can create
-  - Team members: Number of users that can be invited
+An API key belongs to one organization. If you give an ID or a name of another
+organization, the command says how to switch.
 
 Examples:
   # Get current organization details
@@ -66,8 +56,8 @@ Examples:
   # Get organization by UUID
   stackeye org get 550e8400-e29b-41d4-a716-446655440000
 
-  # Get organization by slug
-  stackeye org get acme-corp
+  # Get organization by name
+  stackeye org get "Acme Corp"
 
   # Output as JSON for scripting
   stackeye org get -o json
@@ -100,84 +90,43 @@ func runOrgGet(ctx context.Context, identifier string) error {
 	reqCtx, cancel := context.WithTimeout(ctx, orgGetTimeout)
 	defer cancel()
 
-	// Find the target organization
-	org, err := findOrganization(reqCtx, apiClient, identifier)
+	org, err := keyOrganization(reqCtx, apiClient)
 	if err != nil {
 		return err
 	}
-
-	// Build the detail response with additional info
-	detail := OrgDetail{
-		ID:        org.ID,
-		Name:      org.Name,
-		Slug:      org.Slug,
-		Role:      org.Role,
-		IsCurrent: org.IsCurrent,
+	if identifier != "" && !organizationMatches(identifier, org.OrganizationID, org.OrganizationName) {
+		return fmt.Errorf("the API key in use belongs to organization %q, not to %q; run 'stackeye org switch' to change organizations", org.OrganizationName, identifier)
 	}
 
-	// Fetch billing info (for plan and limits).
-	// Errors are intentionally ignored - billing data is optional and may be
-	// unavailable for users without billing access. We show what we can.
+	detail := OrgDetail{ID: org.OrganizationID, Name: org.OrganizationName}
+
 	billing, billingErr := client.GetBillingInfo(reqCtx, apiClient)
 	if billingErr == nil {
 		detail.Plan = billing.Plan
 		detail.PlanStatus = billing.Status
-		detail.MonitorCount = billing.MonitorCount
-		detail.MonitorLimit = billing.MonitorLimit
+		detail.MonitorCount = &billing.MonitorCount
+		detail.MonitorLimit = &billing.MonitorLimit
 		detail.TrialEndsAt = billing.TrialEndsAt
 		detail.NextBillingAt = billing.NextBillingAt
 	}
 
-	// Fetch usage info (for team member count and limits).
-	// Errors are intentionally ignored - usage data is optional and may be
-	// unavailable for users without billing access. We show what we can.
 	usage, usageErr := client.GetUsage(reqCtx, apiClient)
 	if usageErr == nil {
-		detail.TeamMemberCount = usage.TeamMembersCount
-		detail.TeamMemberLimit = usage.TeamMembersLimit
+		detail.TeamMemberCount = &usage.TeamMembersCount
+		detail.TeamMemberLimit = &usage.TeamMembersLimit
 		// Usage may have more accurate monitor counts
-		if usage.MonitorsCount > 0 || detail.MonitorCount == 0 {
-			detail.MonitorCount = usage.MonitorsCount
+		if usage.MonitorsCount > 0 || detail.MonitorCount == nil {
+			detail.MonitorCount = &usage.MonitorsCount
 		}
-		if usage.MonitorsLimit > 0 || detail.MonitorLimit == 0 {
-			detail.MonitorLimit = usage.MonitorsLimit
+		if usage.MonitorsLimit > 0 || detail.MonitorLimit == nil {
+			detail.MonitorLimit = &usage.MonitorsLimit
 		}
 	}
 
-	// Print the organization details
+	// The organization itself is known, so missing plan details are only a note.
+	if err := errors.Join(billingErr, usageErr); err != nil {
+		fmt.Fprintf(os.Stderr, "Note: some plan and usage details are missing: %v\n", err)
+	}
+
 	return output.Print(detail)
-}
-
-// findOrganization locates an organization by ID, slug, or returns the current org.
-func findOrganization(ctx context.Context, apiClient *client.Client, identifier string) (*client.Organization, error) {
-	// List all organizations the user belongs to
-	result, err := client.ListOrganizations(ctx, apiClient)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list organizations: %w", err)
-	}
-
-	if len(result.Organizations) == 0 {
-		return nil, fmt.Errorf("no organizations found")
-	}
-
-	// If no identifier provided, return the current organization
-	if identifier == "" {
-		for i := range result.Organizations {
-			if result.Organizations[i].IsCurrent {
-				return &result.Organizations[i], nil
-			}
-		}
-		// If no current org marked, return the first one
-		return &result.Organizations[0], nil
-	}
-
-	// Search by ID or slug
-	for i := range result.Organizations {
-		org := &result.Organizations[i]
-		if org.ID == identifier || org.Slug == identifier {
-			return org, nil
-		}
-	}
-
-	return nil, fmt.Errorf("organization not found: %s", identifier)
 }

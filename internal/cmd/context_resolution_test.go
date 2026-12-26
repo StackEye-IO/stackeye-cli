@@ -344,9 +344,17 @@ func TestProbeDepsTree_UsesResolvedContextOrganization(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var gotPath, gotKey atomic.Value
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if r.URL.Path == "/v1/cli-auth/verify" {
+					org := targetOrg
+					if r.Header.Get("X-API-Key") == otherAPIKey {
+						org = otherOrg
+					}
+					_, _ = w.Write([]byte(`{"valid":true,"auth_type":"api_key","organization_id":"` + org + `"}`))
+					return
+				}
 				gotPath.Store(r.URL.Path)
 				gotKey.Store(r.Header.Get("X-API-Key"))
-				w.Header().Set("Content-Type", "application/json")
 				_, _ = w.Write([]byte(`{"nodes":[],"edges":[],"root_probes":[],"orphan_probes":[]}`))
 			}))
 			t.Cleanup(srv.Close)
