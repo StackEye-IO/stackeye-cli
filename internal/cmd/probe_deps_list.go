@@ -76,7 +76,7 @@ func runProbeDepsListCmd(ctx context.Context, probeIDArg string) error {
 	}
 
 	// Check output format - use the printer to determine current format
-	printer := output.NewPrinter(nil)
+	printer := output.NewPrinter(GetConfig())
 	format := printer.Format()
 	if format == sdkoutput.FormatJSON || format == sdkoutput.FormatYAML {
 		return output.Print(deps)

@@ -147,7 +147,7 @@ func runProbeDepsTreeCmd(ctx context.Context, orgIDArg, probeIDArg string, useAS
 	}
 
 	// Check output format
-	printer := output.NewPrinter(nil)
+	printer := output.NewPrinter(GetConfig())
 	format := printer.Format()
 	if format == sdkoutput.FormatJSON || format == sdkoutput.FormatYAML {
 		return output.Print(tree)

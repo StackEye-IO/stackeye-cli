@@ -195,7 +195,7 @@ func truncateString(s string, maxLen int) string {
 
 // printAPIKeyCreated prints the created API key with appropriate warnings.
 func printAPIKeyCreated(key *client.CreateAPIKeyResponse) error {
-	printer := output.NewPrinter(nil)
+	printer := output.NewPrinter(GetConfig())
 
 	// For JSON/YAML output, just print the key data
 	format := printer.Format()
