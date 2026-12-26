@@ -43,6 +43,7 @@ Scope Types:
 
 Status Values:
   ACTIVE        Mute is currently in effect
+  SCHEDULED     Mute starts later
   EXPIRED       Mute has ended
 
 Examples:

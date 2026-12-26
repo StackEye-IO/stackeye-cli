@@ -29,7 +29,7 @@ func TestNewTeamUpdateRoleCmd_HelpContainsRoles(t *testing.T) {
 	cmd := NewTeamUpdateRoleCmd()
 
 	// Verify all roles are documented
-	roles := []string{"owner", "admin", "member", "viewer"}
+	roles := []string{"admin", "member", "viewer"}
 	for _, role := range roles {
 		if !strings.Contains(cmd.Long, role) {
 			t.Errorf("expected Long description to document role %q", role)
@@ -105,10 +105,6 @@ func TestValidateTeamUpdateRoleFlags_ValidValues(t *testing.T) {
 		{
 			name:  "valid member-id and viewer role",
 			flags: &teamUpdateRoleFlags{memberID: 100, role: "viewer"},
-		},
-		{
-			name:  "valid member-id and owner role",
-			flags: &teamUpdateRoleFlags{memberID: 1, role: "owner"},
 		},
 		{
 			name:  "valid email and admin role",

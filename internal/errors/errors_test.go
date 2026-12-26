@@ -48,11 +48,8 @@ func TestHandleError_APIError_Unauthorized(t *testing.T) {
 		t.Errorf("HandleError(Unauthorized) = %d, want %d", code, ExitAuth)
 	}
 	output := buf.String()
-	if !bytes.Contains(buf.Bytes(), []byte("Authentication required")) {
-		t.Errorf("Expected 'Authentication required' in output, got: %s", output)
-	}
-	if !bytes.Contains(buf.Bytes(), []byte("stackeye login")) {
-		t.Errorf("Expected login hint in output, got: %s", output)
+	if !bytes.Contains(buf.Bytes(), []byte("Invalid credentials")) {
+		t.Errorf("Expected the API's reason in output, got: %s", output)
 	}
 }
 
@@ -70,8 +67,8 @@ func TestHandleError_APIError_ExpiredToken(t *testing.T) {
 	if code != ExitAuth {
 		t.Errorf("HandleError(ExpiredToken) = %d, want %d", code, ExitAuth)
 	}
-	if !bytes.Contains(buf.Bytes(), []byte("session has expired")) {
-		t.Errorf("Expected 'session has expired' in output, got: %s", buf.String())
+	if !bytes.Contains(buf.Bytes(), []byte("Token expired")) || !bytes.Contains(buf.Bytes(), []byte("stackeye login")) {
+		t.Errorf("Expected the API's reason and the login hint in output, got: %s", buf.String())
 	}
 }
 
@@ -440,8 +437,8 @@ func TestHandleError_WrappedAPIError(t *testing.T) {
 		t.Errorf("HandleError(wrapped 401) = %d, want %d", code, ExitAuth)
 	}
 	output := buf.String()
-	if !bytes.Contains(buf.Bytes(), []byte("Authentication required")) {
-		t.Errorf("Expected 'Authentication required' in output, got: %s", output)
+	if !bytes.Contains(buf.Bytes(), []byte("Invalid API key")) {
+		t.Errorf("Expected 'Invalid API key' in output, got: %s", output)
 	}
 }
 

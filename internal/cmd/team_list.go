@@ -90,11 +90,11 @@ func validateTeamListFlags(flags *teamListFlags) error {
 		return fmt.Errorf("invalid page %d: must be at least 1", flags.page)
 	}
 
-	// Validate role if provided (uses validTeamRoles from team_invite.go)
+	// Validate role if provided
 	if flags.role != "" {
 		role := strings.ToLower(flags.role)
 		roleValid := false
-		for _, valid := range validTeamRoles {
+		for _, valid := range clierrors.ValidTeamRoles {
 			if valid == role {
 				roleValid = true
 				break

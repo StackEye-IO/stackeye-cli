@@ -529,7 +529,7 @@ Now that you have monitoring set up, explore these advanced features:
   # --duration is in minutes; --starts-at is RFC3339 (defaults to now if omitted)
   stackeye maintenance create \
     --name "{window_name}" \
-    --probe-id {probe_id} \
+    --probe-id "{probe_name}" \
     --starts-at "{start_rfc3339}" \
     --duration 120
   ```

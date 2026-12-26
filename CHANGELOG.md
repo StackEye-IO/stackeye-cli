@@ -32,6 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- When StackEye refuses a request, the error now shows its reason, and only suggests signing in again when that can help. A missing permission says which kind of API key you need (stackeye-8046, stackeye-8048)
+- `--probe-id` of `mute create`, `maintenance create`, `status-page add-probe` and `status-page remove-probe` also takes the probe's full name (stackeye-8046)
+- `billing portal` opens the billing page on the website, because the Stripe portal needs you to be signed in there (stackeye-8046)
+- `team invite` and `team update-role` no longer offer the role owner, which StackEye always refused (stackeye-8068)
 - `org list`, `org get` and `org switch` work with API keys again. An API key belongs to one organization, so they show and change between the organizations you are logged in to
 - `setup` takes the organization you choose in the browser and no longer asks for one
 - `config set-key` saves the organization of the new key with `--verify`, and otherwise removes the saved one, which may be a different organization
@@ -43,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mute list` and `maintenance list` show SCHEDULED instead of EXPIRED for a mute or window that starts later (stackeye-8046)
 - `probe create`, `probe import`, `probe wizard` and `setup` can create probes again. The API needs to know which device or service a probe belongs to, and the commands didn't send one. Name it with `--device` or `--service`, or in the import file. Otherwise a new service is created and named after the probe
 - `STACKEYE_API_KEY` and `STACKEYE_API_URL` work for every command, with no saved settings needed, as the documentation says. Before, only `setup` read the key and the others stopped with "no context configured" or used the saved key. `whoami` shows when the key comes from the environment, and `org switch` refuses to run then
 - `api-key create`, `probe deps list` and `probe deps tree` follow `-o json` and `-o yaml`. They always printed the table

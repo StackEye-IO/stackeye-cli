@@ -10,7 +10,6 @@ import (
 	"github.com/StackEye-IO/stackeye-cli/internal/dryrun"
 	cliinteractive "github.com/StackEye-IO/stackeye-cli/internal/interactive"
 	"github.com/StackEye-IO/stackeye-go-sdk/client"
-	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 )
 
@@ -39,22 +38,23 @@ By default, the command will prompt for confirmation before removing. Use --yes
 to skip the confirmation prompt for scripting or automation.
 
 Flags:
-  --probe-id    Required. The UUID of the probe to remove.
+  --probe-id    Required. The name or ID of the probe to remove
+                (see 'stackeye probe list -o wide').
   --yes, -y     Skip confirmation prompt.
 
 Examples:
   # Remove a probe from status page 123 (with confirmation)
-  stackeye status-page remove-probe 123 --probe-id {probe_uuid}
+  stackeye status-page remove-probe 123 --probe-id "Website"
 
   # Remove a probe without confirmation
-  stackeye status-page remove-probe 123 --probe-id {probe_uuid} --yes`,
+  stackeye status-page remove-probe 123 --probe-id "Website" --yes`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runStatusPageRemoveProbe(cmd.Context(), args[0], flags)
 		},
 	}
 
-	cmd.Flags().StringVar(&flags.probeID, "probe-id", "", "probe UUID to remove (required)")
+	cmd.Flags().StringVar(&flags.probeID, "probe-id", "", "name or ID of the probe to remove (required, see 'stackeye probe list -o wide')")
 	cmd.Flags().BoolVarP(&flags.yes, "yes", "y", false, "skip confirmation prompt")
 
 	_ = cmd.MarkFlagRequired("probe-id")
@@ -70,21 +70,15 @@ func runStatusPageRemoveProbe(ctx context.Context, idArg string, flags *statusPa
 		return fmt.Errorf("invalid status page ID %q: must be a positive integer", idArg)
 	}
 
-	// Validate probe ID is provided and is a valid UUID
 	if flags.probeID == "" {
 		return fmt.Errorf("--probe-id is required")
-	}
-
-	probeUUID, err := uuid.Parse(flags.probeID)
-	if err != nil {
-		return fmt.Errorf("invalid probe ID %q: must be a valid UUID", flags.probeID)
 	}
 
 	// Dry-run check: after validation, before API calls
 	if GetDryRun() {
 		dryrun.PrintAction("remove probe from", "status page",
 			"Status Page ID", idArg,
-			"Probe ID", probeUUID.String(),
+			"Probe", flags.probeID,
 		)
 		return nil
 	}
@@ -95,8 +89,13 @@ func runStatusPageRemoveProbe(ctx context.Context, idArg string, flags *statusPa
 		return fmt.Errorf("failed to initialize API client: %w", err)
 	}
 
+	probeID, err := resolveProbeFlag(ctx, apiClient, flags.probeID)
+	if err != nil {
+		return err
+	}
+
 	// Prompt for confirmation unless --yes flag is set or --no-input is enabled
-	message := fmt.Sprintf("Are you sure you want to remove probe %s from status page %d?", probeUUID.String(), id)
+	message := fmt.Sprintf("Are you sure you want to remove probe %s from status page %d?", flags.probeID, id)
 
 	confirmed, err := cliinteractive.Confirm(message, cliinteractive.WithYesFlag(flags.yes))
 	if err != nil {
@@ -109,7 +108,7 @@ func runStatusPageRemoveProbe(ctx context.Context, idArg string, flags *statusPa
 
 	// Remove the probe from the status page
 	removeCtx, cancel := context.WithTimeout(ctx, statusPageRemoveProbeTimeout)
-	err = client.RemoveProbeFromStatusPage(removeCtx, apiClient, id, probeUUID)
+	err = client.RemoveProbeFromStatusPage(removeCtx, apiClient, id, probeID)
 	cancel()
 
 	if err != nil {
@@ -117,7 +116,7 @@ func runStatusPageRemoveProbe(ctx context.Context, idArg string, flags *statusPa
 	}
 
 	// Display success message
-	fmt.Printf("Removed probe %s from status page %d\n", probeUUID.String(), id)
+	fmt.Printf("Removed probe %s from status page %d\n", flags.probeID, id)
 
 	return nil
 }

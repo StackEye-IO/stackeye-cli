@@ -138,7 +138,7 @@ func HandleError(err error) int {
 	if errors.As(err, &userErr) {
 		formatter.PrintError(userErr.UserMessage())
 		if apiErr := client.IsAPIError(err); apiErr != nil {
-			formatter.PrintRequestID(apiErr.RequestID)
+			formatter.PrintRequestID(apiText(apiErr.RequestID))
 			return apiErrorExitCode(apiErr)
 		}
 		return ExitError
@@ -185,16 +185,23 @@ func HandleError(err error) int {
 func handleAPIError(apiErr *client.APIError) int {
 	switch {
 	case apiErr.IsUnauthorized():
-		msg := GetUserFriendlyMessage(string(apiErr.Code), "Authentication required.")
-		formatter.PrintError(msg)
-		formatter.PrintHint(GetSuggestion("auth_required"))
+		reason := apiReason(apiErr)
+		if reason == "" {
+			reason = GetUserFriendlyMessage(string(apiErr.Code), "Authentication required.")
+		}
+		formatter.PrintError(reason)
+		if keyRefused(apiErr) {
+			formatter.PrintHint(GetSuggestion("auth_required"))
+		} else {
+			formatter.PrintRequestID(apiText(apiErr.RequestID))
+		}
 		return ExitAuth
 
 	// Check plan limit BEFORE forbidden since both can have status 403
 	case apiErr.IsPlanLimitExceeded():
 		msg := "Plan limit exceeded."
-		if apiErr.Message != "" {
-			msg = apiErr.Message
+		if reason := apiReason(apiErr); reason != "" {
+			msg = reason
 		}
 		formatter.PrintError(msg)
 		formatter.PrintHint(GetSuggestion("plan_limit"))
@@ -202,17 +209,18 @@ func handleAPIError(apiErr *client.APIError) int {
 
 	case apiErr.IsForbidden():
 		msg := GetUserFriendlyMessage(string(apiErr.Code), "Permission denied.")
-		if apiErr.Message != "" {
-			msg = fmt.Sprintf("Permission denied: %s", apiErr.Message)
+		reason := apiReason(apiErr)
+		if reason != "" {
+			msg = fmt.Sprintf("Permission denied: %s", reason)
 		}
 		formatter.PrintError(msg)
-		formatter.PrintHint(GetSuggestion("forbidden"))
+		formatter.PrintHint(forbiddenHint(apiErr, reason))
 		return ExitForbidden
 
 	case apiErr.IsNotFound():
 		msg := GetUserFriendlyMessage(string(apiErr.Code), "Resource not found.")
-		if apiErr.Message != "" {
-			msg = apiErr.Message
+		if reason := apiReason(apiErr); reason != "" {
+			msg = reason
 		}
 		formatter.PrintError(msg)
 		return ExitNotFound
@@ -228,15 +236,15 @@ func handleAPIError(apiErr *client.APIError) int {
 
 	case apiErr.IsServerError():
 		formatter.PrintError(GetUserFriendlyMessage(string(apiErr.Code), "Server error occurred."))
-		formatter.PrintRequestID(apiErr.RequestID)
+		formatter.PrintRequestID(apiText(apiErr.RequestID))
 		formatter.PrintHint(GetSuggestion("server_error"))
 		return ExitServerError
 
 	default:
 		// Unknown API error
-		msg := GetUserFriendlyMessage(string(apiErr.Code), apiErr.Message)
+		msg := GetUserFriendlyMessage(string(apiErr.Code), apiReason(apiErr))
 		formatter.PrintError(msg)
-		formatter.PrintRequestID(apiErr.RequestID)
+		formatter.PrintRequestID(apiText(apiErr.RequestID))
 		return ExitError
 	}
 }
@@ -270,9 +278,13 @@ func printValidationError(apiErr *client.APIError) {
 
 	// Print field-level validation errors if available
 	if fields := apiErr.ValidationErrors(); len(fields) > 0 {
-		formatter.PrintValidationErrors(fields)
-	} else if apiErr.Message != "" {
-		formatter.PrintHint(apiErr.Message)
+		plain := make(map[string]string, len(fields))
+		for field, msg := range fields {
+			plain[apiText(field)] = apiText(msg)
+		}
+		formatter.PrintValidationErrors(plain)
+	} else if reason := apiReason(apiErr); reason != "" {
+		formatter.PrintHint(reason)
 	}
 }
 

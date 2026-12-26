@@ -18,8 +18,8 @@ func TestNewBillingPortalCmd(t *testing.T) {
 		t.Error("expected Short description to be set")
 	}
 
-	if cmd.Short != "Open Stripe billing portal" {
-		t.Errorf("expected Short='Open Stripe billing portal', got %q", cmd.Short)
+	if cmd.Short != "Open the billing page on the website" {
+		t.Errorf("expected Short='Open the billing page on the website', got %q", cmd.Short)
 	}
 }
 
@@ -139,14 +139,37 @@ func TestPortalFlagsStruct(t *testing.T) {
 	}
 }
 
-// TestBillingPortalTimeout verifies the timeout constant is reasonable.
-func TestBillingPortalTimeout(t *testing.T) {
-	// Timeout should be at least 10 seconds
-	if billingPortalTimeout.Seconds() < 10 {
-		t.Errorf("billingPortalTimeout too short: %v", billingPortalTimeout)
+// No API key can open the Stripe portal, so the command opens the website and
+// asks the API nothing.
+func TestBillingPortal_OpensTheWebsite(t *testing.T) {
+	const page = "https://app-dev.stackeye.io/settings/organization/billing"
+	original, flags := browserOpener, portalFlags
+	defer func() { browserOpener, portalFlags = original, flags }()
+	opened := ""
+	browserOpener = func(url string) error { opened = url; return nil }
+
+	path := writeEditConfig(t, "https://api-dev.stackeye.io")
+	run := func(args ...string) string {
+		portalFlags.urlOnly = false
+		return captureOutput(t, func() {
+			if err := runRootWithConfig(t, "flag", path, append([]string{"billing", "portal"}, args...)...); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
-	// Timeout should be at most 60 seconds
-	if billingPortalTimeout.Seconds() > 60 {
-		t.Errorf("billingPortalTimeout too long: %v", billingPortalTimeout)
+	if out := run(); opened != page || !strings.Contains(out, page) {
+		t.Errorf("opened %q and printed %q, want %s", opened, out, page)
+	}
+	opened = ""
+	if out := run("--url-only"); strings.TrimSpace(out) != page || opened != "" {
+		t.Errorf("--url-only printed %q and opened %q", out, opened)
+	}
+	if out := run("--url-only", "-o", "json"); !strings.Contains(out, `"session_url": "`+page+`"`) || opened != "" {
+		t.Errorf("-o json printed %q and opened %q", out, opened)
+	}
+
+	path = writeEditConfig(t, "https://stackeye.example.com")
+	if err := runRootWithConfig(t, "flag", path, "billing", "portal"); err == nil || opened != "" {
+		t.Errorf("unknown server: err %v, opened %q", err, opened)
 	}
 }

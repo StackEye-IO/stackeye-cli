@@ -29,7 +29,7 @@ func TestNewTeamInviteCmd_HelpContainsRoles(t *testing.T) {
 	cmd := NewTeamInviteCmd()
 
 	// Verify all roles are documented
-	roles := []string{"owner", "admin", "member", "viewer"}
+	roles := []string{"admin", "member", "viewer"}
 	for _, role := range roles {
 		if !strings.Contains(cmd.Long, role) {
 			t.Errorf("expected Long description to document role %q", role)
@@ -98,10 +98,6 @@ func TestValidateTeamInviteFlags_ValidValues(t *testing.T) {
 		{
 			name:  "valid viewer invite",
 			flags: &teamInviteFlags{email: "user@company.io", role: "viewer"},
-		},
-		{
-			name:  "valid owner invite",
-			flags: &teamInviteFlags{email: "user@company.io", role: "owner"},
 		},
 		{
 			name:  "uppercase role",
@@ -174,17 +170,14 @@ func TestValidateTeamInviteFlags_InvalidValues(t *testing.T) {
 	}
 }
 
-// TestValidTeamRoles verifies the validTeamRoles slice contains expected values.
-func TestValidTeamRoles(t *testing.T) {
-	expected := []string{"owner", "admin", "member", "viewer"}
-
-	if len(validTeamRoles) != len(expected) {
-		t.Errorf("expected %d roles, got %d", len(expected), len(validTeamRoles))
-	}
-
-	for i, role := range expected {
-		if validTeamRoles[i] != role {
-			t.Errorf("expected role[%d] to be %q, got %q", i, role, validTeamRoles[i])
+// Nobody can be made an owner: the API refuses it, and so do the commands.
+func TestTeamCommands_RefuseOwner(t *testing.T) {
+	for name, err := range map[string]error{
+		"invite":      validateTeamInviteFlags(&teamInviteFlags{email: "user@company.io", role: "owner"}),
+		"update-role": validateTeamUpdateRoleFlags(&teamUpdateRoleFlags{memberID: 1, role: "owner"}),
+	} {
+		if err == nil || !strings.Contains(err.Error(), "admin") {
+			t.Errorf("%s --role owner = %v, want a refusal that lists the roles", name, err)
 		}
 	}
 }

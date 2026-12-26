@@ -44,6 +44,7 @@ func NewMuteTableFormatter(colorMode sdkoutput.ColorMode, isWide bool) *MuteTabl
 // FormatMutes converts a slice of SDK AlertMutes into table-displayable rows.
 // Status fields are colored based on mute state:
 //   - active: green (ACTIVE)
+//   - starts later: cyan (SCHEDULED)
 //   - expired: yellow (EXPIRED)
 func (f *MuteTableFormatter) FormatMutes(mutes []client.AlertMute) []MuteTableRow {
 	rows := make([]MuteTableRow, 0, len(mutes))
@@ -61,7 +62,7 @@ func (f *MuteTableFormatter) FormatMute(mute client.AlertMute) MuteTableRow {
 // formatMute is the internal conversion function.
 func (f *MuteTableFormatter) formatMute(m client.AlertMute) MuteTableRow {
 	return MuteTableRow{
-		Status:      f.formatStatus(m.IsActive),
+		Status:      f.formatStatus(m),
 		Scope:       formatScopeType(m.ScopeType),
 		Target:      formatMuteTarget(m),
 		Duration:    formatMuteDuration(m.DurationMinutes),
@@ -73,10 +74,13 @@ func (f *MuteTableFormatter) formatMute(m client.AlertMute) MuteTableRow {
 	}
 }
 
-// formatStatus applies color based on mute active state.
-func (f *MuteTableFormatter) formatStatus(isActive bool) string {
-	if isActive {
+// formatStatus applies color based on whether the mute runs, starts later or has ended.
+func (f *MuteTableFormatter) formatStatus(m client.AlertMute) string {
+	if m.IsActive {
 		return f.colorMgr.StatusUp("ACTIVE")
+	}
+	if now := time.Now(); m.StartsAt.After(now) && (m.ExpiresAt == nil || m.ExpiresAt.After(now)) {
+		return f.colorMgr.Info("SCHEDULED")
 	}
 	return f.colorMgr.Warning("EXPIRED")
 }

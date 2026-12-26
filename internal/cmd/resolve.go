@@ -99,6 +99,23 @@ func resolveProbeByName(ctx context.Context, c *client.Client, name string) (*cl
 	return nil, formatAmbiguousError(name, response.Probes)
 }
 
+// resolveProbeFlag resolves --probe-id to a UUID. It takes the probe's ID or its
+// full name; part of a name is refused, so that a typing error never silences or
+// publishes another probe.
+func resolveProbeFlag(ctx context.Context, c *client.Client, idOrName string) (uuid.UUID, error) {
+	if id, err := uuid.Parse(idOrName); err == nil {
+		return id, nil
+	}
+	probe, err := resolveProbeByName(ctx, c, idOrName)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if !strings.EqualFold(probe.Name, idOrName) {
+		return uuid.Nil, fmt.Errorf("probe %q not found; did you mean %q?", idOrName, probe.Name)
+	}
+	return probe.ID, nil
+}
+
 // formatAmbiguousError creates a user-friendly error message for ambiguous probe names.
 func formatAmbiguousError(name string, matches []client.Probe) error {
 	var sb strings.Builder

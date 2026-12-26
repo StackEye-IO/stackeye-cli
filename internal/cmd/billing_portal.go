@@ -2,19 +2,16 @@
 package cmd
 
 import (
-	"context"
+	"errors"
 	"fmt"
-	"time"
 
-	"github.com/StackEye-IO/stackeye-cli/internal/api"
+	"github.com/StackEye-IO/stackeye-cli/internal/auth"
 	"github.com/StackEye-IO/stackeye-cli/internal/browser"
+	"github.com/StackEye-IO/stackeye-cli/internal/config"
 	"github.com/StackEye-IO/stackeye-cli/internal/output"
 	"github.com/StackEye-IO/stackeye-go-sdk/client"
 	"github.com/spf13/cobra"
 )
-
-// billingPortalTimeout is the maximum time to wait for the API response.
-const billingPortalTimeout = 30 * time.Second
 
 // portalFlags holds flag values for the portal command.
 var portalFlags struct {
@@ -29,8 +26,9 @@ var browserOpener = browser.Open
 func NewBillingPortalCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "portal",
-		Short: "Open Stripe billing portal",
-		Long: `Open the Stripe customer portal for managing your subscription.
+		Short: "Open the billing page on the website",
+		Long: `Open the billing page on the StackEye website. The Stripe customer portal
+opens from there, after you sign in.
 
 The customer portal allows you to:
   - Update payment methods
@@ -38,87 +36,53 @@ The customer portal allows you to:
   - Manage subscription plans
   - Cancel or modify subscriptions
 
-By default, this command opens the portal in your default browser.
+By default, this command opens the page in your default browser.
 Use --url-only to print the URL without opening the browser.
 
 Examples:
-  # Open billing portal in browser
+  # Open the billing page in the browser
   stackeye billing portal
 
-  # Get portal URL without opening browser (for scripting)
+  # Get the URL without opening browser (for scripting)
   stackeye billing portal --url-only
 
   # Output as JSON for automation
   stackeye billing portal --url-only -o json`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runBillingPortal(cmd.Context())
+			return runBillingPortal()
 		},
 	}
 
 	// Add flags
-	cmd.Flags().BoolVar(&portalFlags.urlOnly, "url-only", false, "Print portal URL without opening browser")
+	cmd.Flags().BoolVar(&portalFlags.urlOnly, "url-only", false, "Print the URL without opening the browser")
 
 	return cmd
 }
 
-// runBillingPortal executes the billing portal command logic.
-func runBillingPortal(ctx context.Context) error {
-	// Get authenticated API client
-	apiClient, err := api.GetClient()
-	if err != nil {
-		return fmt.Errorf("failed to initialize API client: %w", err)
-	}
-
-	// Call SDK to create portal session with timeout
-	reqCtx, cancel := context.WithTimeout(ctx, billingPortalTimeout)
-	defer cancel()
-
-	// Create portal session request with a return URL
-	// The return URL is a placeholder since CLI doesn't have a web callback
-	req := &client.CreatePortalSessionRequest{
-		ReturnURL: "https://app.stackeye.io/settings/billing",
-	}
-
-	response, err := client.CreatePortalSession(reqCtx, apiClient, req)
-	if err != nil {
-		return fmt.Errorf("failed to create billing portal session: %w", err)
-	}
-
-	// Check output format - use JSON/YAML if requested
+// runBillingPortal opens the website's billing page. The Stripe portal itself
+// needs a signed-in person, so no API key can open it.
+func runBillingPortal() error {
 	cfg := GetConfig()
+	origin, ok := auth.WebOrigin(config.GetAPIURL(cfg))
+	if !ok {
+		return errors.New("the billing page is on the website of your StackEye server, under Settings > Billing")
+	}
+	page := origin + "/settings/organization/billing"
+
 	if cfg != nil && cfg.Preferences != nil {
 		switch cfg.Preferences.OutputFormat {
 		case "json", "yaml":
-			return output.Print(response)
+			return output.Print(&client.PortalSessionResponse{SessionURL: page})
 		}
 	}
-
-	// URL-only mode: just print the URL
 	if portalFlags.urlOnly {
-		fmt.Println(response.SessionURL)
+		fmt.Println(page)
 		return nil
 	}
 
-	// Default mode: open in browser
-	fmt.Println()
-	fmt.Println("Opening Stripe billing portal in your browser...")
-	fmt.Println()
-
-	if err := browserOpener(response.SessionURL); err != nil {
-		// If browser fails to open, fall back to printing URL
-		fmt.Println("Could not open browser automatically.")
-		fmt.Println()
-		fmt.Println("Please open this URL manually:")
-		fmt.Printf("  %s\n", response.SessionURL)
-		fmt.Println()
-		return nil
+	fmt.Printf("Billing page: %s\n", page)
+	if err := browserOpener(page); err != nil {
+		fmt.Println("Could not open the browser. Open the address above yourself.")
 	}
-
-	fmt.Println("Portal URL:")
-	fmt.Printf("  %s\n", response.SessionURL)
-	fmt.Println()
-	fmt.Println("If the browser did not open, copy the URL above and paste it in your browser.")
-	fmt.Println()
-
 	return nil
 }

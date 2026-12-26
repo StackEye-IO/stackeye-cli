@@ -9,7 +9,6 @@ import (
 	"github.com/StackEye-IO/stackeye-cli/internal/api"
 	"github.com/StackEye-IO/stackeye-cli/internal/dryrun"
 	"github.com/StackEye-IO/stackeye-go-sdk/client"
-	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 )
 
@@ -39,7 +38,8 @@ name for user-friendly presentation.
 The probe must already exist and belong to the same organization as the status page.
 
 Flags:
-  --probe-id        Required. The UUID of the probe to add.
+  --probe-id        Required. The name or ID of the probe to add
+                    (see 'stackeye probe list -o wide').
   --display-name    Optional. Custom name shown on the status page.
                     If not provided, the probe's original name is used.
   --show-response-time  Optional. Show response time metrics on the status page.
@@ -47,20 +47,20 @@ Flags:
 
 Examples:
   # Add a probe to status page 123
-  stackeye status-page add-probe 123 --probe-id {probe_uuid}
+  stackeye status-page add-probe 123 --probe-id "Website"
 
   # Add a probe with a custom display name
-  stackeye status-page add-probe 123 --probe-id {probe_uuid} --display-name "API Server"
+  stackeye status-page add-probe 123 --probe-id "Website" --display-name "API Server"
 
   # Add a probe and show response time
-  stackeye status-page add-probe 123 --probe-id {probe_uuid} --show-response-time`,
+  stackeye status-page add-probe 123 --probe-id "Website" --show-response-time`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runStatusPageAddProbe(cmd.Context(), args[0], flags)
 		},
 	}
 
-	cmd.Flags().StringVar(&flags.probeID, "probe-id", "", "probe UUID to add (required)")
+	cmd.Flags().StringVar(&flags.probeID, "probe-id", "", "name or ID of the probe to add (required, see 'stackeye probe list -o wide')")
 	cmd.Flags().StringVar(&flags.displayName, "display-name", "", "custom display name for the probe on the status page")
 	cmd.Flags().BoolVar(&flags.showResponseTime, "show-response-time", false, "show response time metrics on the status page")
 
@@ -77,21 +77,15 @@ func runStatusPageAddProbe(ctx context.Context, idArg string, flags *statusPageA
 		return fmt.Errorf("invalid status page ID %q: must be a positive integer", idArg)
 	}
 
-	// Validate probe ID is provided and is a valid UUID
 	if flags.probeID == "" {
 		return fmt.Errorf("--probe-id is required")
-	}
-
-	parsedUUID, err := uuid.Parse(flags.probeID)
-	if err != nil {
-		return fmt.Errorf("invalid probe ID %q: must be a valid UUID", flags.probeID)
 	}
 
 	// Dry-run check: after validation, before API calls
 	if GetDryRun() {
 		details := []string{
 			"Status Page ID", idArg,
-			"Probe ID", parsedUUID.String(),
+			"Probe", flags.probeID,
 		}
 		if flags.displayName != "" {
 			details = append(details, "Display Name", flags.displayName)
@@ -106,9 +100,13 @@ func runStatusPageAddProbe(ctx context.Context, idArg string, flags *statusPageA
 		return fmt.Errorf("failed to initialize API client: %w", err)
 	}
 
-	// Build the request with normalized UUID
+	probeID, err := resolveProbeFlag(ctx, apiClient, flags.probeID)
+	if err != nil {
+		return err
+	}
+
 	req := &client.AddProbeToStatusPageRequest{
-		ProbeID:          parsedUUID.String(),
+		ProbeID:          probeID.String(),
 		ShowResponseTime: flags.showResponseTime,
 	}
 

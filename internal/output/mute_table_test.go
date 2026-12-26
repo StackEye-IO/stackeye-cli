@@ -437,3 +437,24 @@ func TestMuteTableFormatter_MaintenanceWindow(t *testing.T) {
 		t.Errorf("expected Maintenance='DB Upgrade', got %q", row.Maintenance)
 	}
 }
+
+// A maintenance window that starts tomorrow has not ended.
+func TestMuteTableFormatter_ScheduledStatus(t *testing.T) {
+	now := time.Now()
+	later, latest, past := now.Add(time.Hour), now.Add(2*time.Hour), now.Add(-time.Minute)
+	f := NewMuteTableFormatter(sdkoutput.ColorNever, false)
+	for _, tc := range []struct {
+		name string
+		mute client.AlertMute
+		want string
+	}{
+		{"starts later", client.AlertMute{StartsAt: later, ExpiresAt: &latest}, "SCHEDULED"},
+		{"starts later, no end", client.AlertMute{StartsAt: later}, "SCHEDULED"},
+		{"ended before it started", client.AlertMute{StartsAt: later, ExpiresAt: &past}, "EXPIRED"},
+		{"ended", client.AlertMute{StartsAt: now.Add(-time.Hour), ExpiresAt: &past}, "EXPIRED"},
+	} {
+		if got := f.FormatMute(tc.mute).Status; got != tc.want {
+			t.Errorf("%s = %s, want %s", tc.name, got, tc.want)
+		}
+	}
+}
