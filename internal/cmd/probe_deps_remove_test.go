@@ -202,6 +202,13 @@ func TestHandleRemoveDependencyError(t *testing.T) {
 			wantMsg:    "one or more probes not found",
 		},
 		{
+			name:       "probe not found, message of the API",
+			errMsg:     "One or more probes not found",
+			probeName:  "Web Server",
+			parentName: "Database",
+			wantMsg:    "one or more probes not found",
+		},
+		{
 			name:       "unknown error",
 			errMsg:     "some random error",
 			probeName:  "Web Server",

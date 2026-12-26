@@ -27,24 +27,14 @@ func TestNewProbeDepsCmd_Long(t *testing.T) {
 
 	long := cmd.Long
 
-	// Should explain hierarchical alerting concept
-	if !strings.Contains(long, "hierarchical alerting") {
-		t.Error("expected Long description to mention hierarchical alerting")
-	}
-
 	// Should explain parent/child relationship
 	if !strings.Contains(long, "parent") {
 		t.Error("expected Long description to mention parent")
 	}
 
-	// Should explain the UNREACHABLE status
-	if !strings.Contains(long, "UNREACHABLE") {
-		t.Error("expected Long description to mention UNREACHABLE status")
-	}
-
-	// Should explain alert suppression
-	if !strings.Contains(long, "suppress") {
-		t.Error("expected Long description to mention alert suppression")
+	// The help must not promise what the service doesn't do yet (stackeye-7746).
+	if !strings.Contains(long, "don't change alerts yet") || strings.Contains(long, "suppress") {
+		t.Error("expected Long description to say that alerts stay as they are")
 	}
 
 	// Should list available subcommands

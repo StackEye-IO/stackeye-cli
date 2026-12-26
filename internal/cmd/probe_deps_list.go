@@ -28,11 +28,8 @@ func NewProbeDepsListCmd() *cobra.Command {
 The probe can be specified by UUID or by name. If the name matches multiple
 probes, you'll be prompted to use the UUID instead.
 
-Parents are probes that this probe depends on. When a parent is DOWN,
-this probe will be marked as UNREACHABLE and its alerts are suppressed.
-
-Children are probes that depend on this probe. When this probe is DOWN,
-its children will be marked as UNREACHABLE.
+Parents are probes that this probe depends on.
+Children are probes that depend on this probe.
 
 Examples:
   # List dependencies by name

@@ -26,15 +26,12 @@ func NewProbeDepsAddCmd() *cobra.Command {
 		Use:               "add <probe-id> --parent <parent-probe-id>",
 		Short:             "Add a parent dependency to a probe",
 		ValidArgsFunction: ProbeCompletion(),
-		Long: `Add a parent dependency so that when the parent probe is DOWN, the child probe
-is marked as UNREACHABLE and its alerts are suppressed.
+		Long: `Add a parent dependency to record that the child probe relies on the parent.
 
 Probes can be specified by UUID or by name. If a name matches multiple probes,
 you'll be prompted to use the UUID instead.
 
-This is useful for reducing alert noise when a dependent service is down.
-For example, if your database goes down, you don't want separate alerts
-for every web server that depends on it.
+Dependencies don't change alerts yet: if both probes fail, both send an alert.
 
 Examples:
   # Add a dependency by name: web-server depends on database
@@ -127,10 +124,9 @@ func runProbeDepsAddCmd(ctx context.Context, probeIDArg, parentIDArg string, for
 	}
 	parentName = parent.Name
 
-	// Warn if parent is currently DOWN (child would immediately become unreachable)
+	// Warn if the parent is currently DOWN
 	if strings.ToLower(parent.Status) == "down" && !force {
 		fmt.Printf("Warning: Parent probe %q is currently DOWN.\n", parentName)
-		fmt.Printf("Adding this dependency will immediately mark %q as UNREACHABLE.\n\n", probeName)
 		fmt.Printf("Use --force to proceed anyway, or resolve the parent probe issue first.\n")
 		return fmt.Errorf("parent probe is DOWN (use --force to override)")
 	}

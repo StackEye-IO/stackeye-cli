@@ -9,16 +9,13 @@ func NewProbeDepsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "deps",
 		Short: "Manage probe dependencies",
-		Long: `Manage parent/child probe dependencies for hierarchical alerting.
+		Long: `Manage parent/child probe dependencies .
 
-Dependencies help reduce alert noise by suppressing child alerts when a parent
-probe fails. For example, if your database goes down, you don't want to receive
-separate alerts for every web server that depends on it.
+A dependency records that one probe relies on another, such as a web server on
+its database. The dependency tree then shows what a failure can affect.
 
-When a parent probe fails:
-  - Child probes are marked as UNREACHABLE (not DOWN)
-  - Alerts for child probes are suppressed
-  - When the parent recovers, children are re-evaluated
+Dependencies don't change alerts yet: when a parent probe fails, every child
+probe that fails too still sends its own alert.
 
 Dependency Operations:
   list      List dependencies for a specific probe
@@ -49,13 +46,13 @@ Examples:
 
 Common Dependency Patterns:
   Database -> Application Servers
-    When database fails, suppress app server alerts
+    The app servers can't work without the database
 
   Load Balancer -> Backend Servers
-    When LB fails, suppress backend alerts
+    The backends are only reached through the load balancer
 
   Core Router -> All Downstream Devices
-    When router fails, suppress all device alerts
+    The devices are only reached through the router
 
 For more information about a specific command:
   stackeye probe deps [command] --help`,

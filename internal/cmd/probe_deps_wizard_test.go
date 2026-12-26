@@ -2,6 +2,11 @@
 package cmd
 
 import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -37,7 +42,7 @@ func TestProbeDepsWizardCmd_HelpText(t *testing.T) {
 		"infrastructure",
 		"application",
 		"dependencies",
-		"hierarchical alerting",
+		"probe dependencies",
 	}
 
 	for _, term := range expectedTerms {
@@ -241,4 +246,32 @@ func TestParseUUID_Invalid(t *testing.T) {
 	}()
 
 	parseUUID("not-a-valid-uuid")
+}
+
+// The wizard offers every probe, not only the first page (stackeye-7746).
+func TestFetchAllProbesForExport_ReadsEveryPage(t *testing.T) {
+	const total = 130
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		probes := []map[string]any{}
+		for i := (page - 1) * limit; i < min(page*limit, total); i++ {
+			probes = append(probes, map[string]any{"id": uuid.New(), "name": "probe-" + strconv.Itoa(i)})
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"probes": probes, "total": total, "page": page, "limit": limit})
+	}))
+	defer server.Close()
+	c := client.New("test-api-key", server.URL, client.WithHTTPClient(server.Client()))
+
+	probes, err := fetchAllProbesForExport(context.Background(), c, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(probes) != total {
+		t.Fatalf("got %d probes, want %d", len(probes), total)
+	}
+	if probes[total-1].Name != "probe-129" {
+		t.Errorf("last probe is %q", probes[total-1].Name)
+	}
 }

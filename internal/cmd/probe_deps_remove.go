@@ -27,14 +27,10 @@ func NewProbeDepsRemoveCmd() *cobra.Command {
 		Use:               "remove <probe-id> --parent <parent-probe-id>",
 		Short:             "Remove a parent dependency from a probe",
 		ValidArgsFunction: ProbeCompletion(),
-		Long: `Remove a parent dependency so that the child probe will no longer be
-marked as UNREACHABLE when the parent is DOWN.
+		Long: `Remove a parent dependency from a child probe. Both probes stay.
 
 Probes can be specified by UUID or by name. If a name matches multiple probes,
 you'll be prompted to use the UUID instead.
-
-After removal, the child probe will be monitored independently and will
-generate its own alerts regardless of the parent probe's status.
 
 Examples:
   # Remove a dependency by name: web-server no longer depends on database
@@ -44,10 +40,7 @@ Examples:
   stackeye probe deps remove 550e8400-e29b-41d4-a716-446655440000 --parent 660e8400-e29b-41d4-a716-446655440001
 
   # Skip confirmation prompt
-  stackeye probe deps remove "web-server" --parent "database" --yes
-
-Note: If the probe has a suppressed alert due to this parent being DOWN,
-the alert will become active after the dependency is removed.`,
+  stackeye probe deps remove "web-server" --parent "database" --yes`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runProbeDepsRemoveCmd(cmd.Context(), args[0], parentID, skipConfirm)
@@ -118,10 +111,9 @@ func runProbeDepsRemoveCmd(ctx context.Context, probeIDArg, parentIDArg string, 
 	}
 	parentName := parent.Name
 
-	// Check if parent is currently DOWN and probe might have suppressed alerts
+	// Ask first if the parent is currently DOWN
 	if strings.ToLower(parent.Status) == "down" && !skipConfirm {
-		fmt.Printf("Warning: Parent probe %q is currently DOWN.\n", parentName)
-		fmt.Printf("If %q has suppressed alerts, they will become active after removal.\n\n", probeName)
+		fmt.Printf("Warning: Parent probe %q is currently DOWN.\n\n", parentName)
 
 		confirmed, confirmErr := cliinteractive.Confirm(
 			"Remove this dependency?",
@@ -168,10 +160,11 @@ func handleRemoveDependencyError(err error, probeName, parentName string) error 
 	errMsg := err.Error()
 
 	switch {
+	// "not found" is part of both answers, so the more specific one comes first.
+	case strings.Contains(errMsg, "probe_not_found") || strings.Contains(errMsg, "probes not found"):
+		return fmt.Errorf("one or more probes not found")
 	case strings.Contains(errMsg, "dependency_not_found") || strings.Contains(errMsg, "not found"):
 		return fmt.Errorf("dependency not found: %q does not depend on %q", probeName, parentName)
-	case strings.Contains(errMsg, "probe_not_found"):
-		return fmt.Errorf("one or more probes not found")
 	default:
 		return fmt.Errorf("failed to remove dependency: %w", err)
 	}
