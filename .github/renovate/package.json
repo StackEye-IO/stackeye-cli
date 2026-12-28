@@ -3,7 +3,7 @@
   "private": true,
   "description": "Pinned Renovate for the self-hosted dependency-update workflow (stackeye-7253). Installed with npm ci through the in-cluster Verdaccio mirror.",
   "dependencies": {
-    "renovate": "45.44.5"
+    "renovate": "45.51.3"
   },
   "overrides": {
     "@yarnpkg/core": {
