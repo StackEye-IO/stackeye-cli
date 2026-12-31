@@ -4,6 +4,7 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -575,5 +576,25 @@ func TestCompleteLoginRejectsUnverifiedOrganization(t *testing.T) {
 		if err == nil && cfg.CurrentContext != "" {
 			t.Error("saved unverified key")
 		}
+	}
+}
+
+// Over SSH the browser may open on the other machine, or not at all, without an
+// error. The command must say what to do before it waits.
+func TestRunLogin_SaysWhatToDoWithoutABrowser(t *testing.T) {
+	setupTestConfigDir(t)
+	original := defaultAuthenticator
+	defer func() { defaultAuthenticator = original }()
+	mock := &mockAuthenticator{err: errors.New("stop here")}
+	defaultAuthenticator = mock
+	if err := runLogin(t.Context(), &loginFlags{apiURL: "https://api.example.com"}); err == nil {
+		t.Fatal("expected the login error")
+	}
+	if mock.opts.OnBrowserOpen == nil {
+		t.Fatal("no message when the browser opens")
+	}
+	out := captureOutput(t, func() { mock.opts.OnBrowserOpen("https://example.com/?request_id=secret") })
+	if !strings.Contains(out, "stackeye login --device") || strings.Contains(out, "secret") {
+		t.Errorf("message = %q", out)
 	}
 }

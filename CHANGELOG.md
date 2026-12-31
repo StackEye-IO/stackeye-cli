@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `login` and `setup` say what to do when no browser opens on your computer, for example over SSH (stackeye-7354)
 - When StackEye refuses a request, the error now shows its reason, and only suggests signing in again when that can help. A missing permission says which kind of API key you need (stackeye-8046, stackeye-8048)
 - `--probe-id` of `mute create`, `maintenance create`, `status-page add-probe` and `status-page remove-probe` also takes the probe's full name (stackeye-8046)
 - `billing portal` opens the billing page on the website, because the Stripe portal needs you to be signed in there (stackeye-8046)

@@ -120,9 +120,10 @@ func runLogin(ctx context.Context, flags *loginFlags) error {
 
 	// Perform browser-based login using the authenticator
 	result, err := defaultAuthenticator.Login(ctx, auth.Options{
-		Device:  flags.device,
-		APIURL:  apiURL,
-		Timeout: auth.DefaultTimeout,
+		Device:        flags.device,
+		APIURL:        apiURL,
+		Timeout:       auth.DefaultTimeout,
+		OnBrowserOpen: announceBrowser,
 		OnUserCode: func(url, code string) {
 			fmt.Printf("Visit %s and enter %s to review this login.\n", url, code)
 		},
@@ -138,6 +139,12 @@ func runLogin(ctx context.Context, flags *loginFlags) error {
 
 	// Complete login (verify key, save config, print success)
 	return completeLogin(ctx, apiURL, result.APIKey, result.OrgID, result.OrgName, flags.debug)
+}
+
+// announceBrowser says what to do when no page opens. Over SSH it may open on
+// the other machine or not at all, and nothing fails.
+func announceBrowser(string) {
+	fmt.Println("Opening your browser. If no page opens on this computer, press Ctrl+C and run 'stackeye login --device'.")
 }
 
 // generateContextName creates a context name from the organization name and environment.

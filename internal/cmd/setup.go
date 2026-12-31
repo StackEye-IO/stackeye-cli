@@ -459,8 +459,9 @@ func stepAuthentication(ctx context.Context, wiz *interactive.Wizard) error {
 
 	// Perform browser-based login
 	result, err := auth.BrowserLoginWithContext(ctx, auth.Options{
-		APIURL:  apiURL,
-		Timeout: auth.DefaultTimeout,
+		APIURL:        apiURL,
+		Timeout:       auth.DefaultTimeout,
+		OnBrowserOpen: announceBrowser,
 		OnUserCode: func(url, code string) {
 			fmt.Printf("Visit %s and enter %s to review this login.\n", url, code)
 		},
