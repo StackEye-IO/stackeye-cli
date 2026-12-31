@@ -7,9 +7,7 @@
   },
   "overrides": {
     "tar": "^8.2.1",
-    "cacache": {
-      "glob": "^14.0.6"
-    },
+    "glob@>=13": "^15.0.14",
     "gcp-metadata@8.1.4": {
       "gaxios": "~7.1.4"
     },
