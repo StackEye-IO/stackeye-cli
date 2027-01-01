@@ -157,6 +157,7 @@ var CommonSuggestions = map[string]string{
 	"jwt_required":             "API keys can't do this. Sign in on the website instead: https://app.stackeye.io",
 	"missing_permission":       "This needs an API key made on the website. An owner or admin can create one with this permission under Settings > API Keys, then use it with 'stackeye config set-key'.",
 	"missing_login_permission": "Your key doesn't have this permission. If your role allows it, 'stackeye login' may give you a newer key that does. An owner or admin can also create one on the website under Settings > API Keys.",
+	"login_again":              "Sign in again with 'stackeye login': new logins have this permission. If you use a key made on the website, an owner or admin can create one with this permission under Settings > API Keys.",
 	"read_only":                "This resource is read-only and cannot be modified.",
 	"owner_only":               "Only the organization owner can perform this action.",
 	"admin_only":               "This action requires admin privileges.",

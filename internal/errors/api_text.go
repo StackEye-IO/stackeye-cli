@@ -66,6 +66,10 @@ var loginPermissions = map[string]bool{
 	"probes": true, "results": true, "status-pages": true,
 }
 
+// loginReadPermissions are handed out by 'stackeye login' for reading only, for
+// 'team list' and 'enrollment-key list'. Logins from before lack them.
+var loginReadPermissions = map[string]bool{"org:read": true, "stations:read": true}
+
 func forbiddenHint(e *client.APIError, reason string) string {
 	if strings.EqualFold(string(e.Code), "jwt_required") {
 		return GetSuggestion("jwt_required")
@@ -73,6 +77,9 @@ func forbiddenHint(e *client.APIError, reason string) string {
 	permission, ok := strings.CutPrefix(reason, missingPermission)
 	if !ok {
 		return GetSuggestion("forbidden")
+	}
+	if loginReadPermissions[permission] {
+		return GetSuggestion("login_again")
 	}
 	kind, _, _ := strings.Cut(permission, ":")
 	if loginPermissions[kind] && permission != "billing:write" {
