@@ -136,12 +136,16 @@ jobs:
         run: |
           set -euo pipefail
           probe=harbor.support.tools/dockerhub/library/busybox:1.37.0@sha256:d82c2ab94640ded77cf76514ce6a84870761105058a4a9e51b05a8a79be97a6c
-          got="$(docker run --rm --platform linux/arm64 "$probe" uname -m 2>&1)" || true
-          if [ "$got" != aarch64 ]; then
-            echo "::error::linux/arm64 does not run on this runner node (uname -m: ${got:-none}). The cluster-services DaemonSet arc-systems/binfmt-qemu registers it; CI must not register binfmt itself."
+          # Pull first and keep stderr apart: on a fresh runner docker prints pull progress on stderr,
+          # and mixing that into $got made this check fail on every node that works.
+          docker pull --quiet --platform linux/arm64 "$probe" >/dev/null || { echo "::error::cannot pull $probe"; exit 1; }
+          err="$(mktemp)"
+          if got="$(docker run --rm --platform linux/arm64 "$probe" uname -m 2>"$err")" && [ "$got" = aarch64 ]; then
+            echo "linux/arm64 runs under QEMU on this node (uname -m: $got)"
+          else
+            echo "::error::linux/arm64 does not run on this runner node (uname -m: '${got:-none}'; stderr: $(tr '\n' ' ' <"$err")). The cluster-services DaemonSet arc-systems/binfmt-qemu registers it; CI must not register binfmt itself."
             exit 1
           fi
-          echo "linux/arm64 runs under QEMU on this node (uname -m: $got)"
 
       - name: Login to GitHub Container Registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
