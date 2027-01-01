@@ -49,10 +49,9 @@ func NewEnrollmentKeyCreateCmd() *cobra.Command {
 IMPORTANT: The full enrollment key is displayed ONLY ONCE after creation.
 You must save it immediately - it cannot be retrieved later.
 
-Bounded by default: an empty invocation mints a standard-mode key with a
-finite max-uses cap (100) and expiry (90 days). --unbounded is an explicit,
-flagged opt-in for unlimited uses and no expiry, and cannot be combined with
---max-uses/--ttl-seconds.
+A key has an install limit and an end date. If you don't set them, the server
+picks them, with a large limit for --mode fleet. The answer shows both.
+--unbounded turns both off and cannot be combined with --max-uses/--ttl-seconds.
 
 Optional Flags:
   --name          Human-readable label for the key
@@ -61,8 +60,8 @@ Optional Flags:
   --private-region
                   Private region whose checks the enrolled Stations run
                   (e.g., prv-nyc-office; with --capability private_relay)
-  --mode          Key class: standard (default, 100-use cap) or fleet
-                  (10,000-use cap — sized for a DaemonSet)
+  --mode          Key class: standard (default) or fleet (a large limit, for
+                  a DaemonSet or automatic scaling)
   --max-uses      Explicit enrollment cap override (1-50000)
   --ttl-seconds   Explicit expiry override in seconds from now (up to 365 days)
   --unbounded     Explicit opt-in for unlimited uses + no expiry
