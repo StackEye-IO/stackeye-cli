@@ -85,7 +85,7 @@ jobs:
         with:
           repository: StackEye-IO/stackeye-go-sdk
           # stackeye-7354: keep validation and release on the same verified CLI protocol.
-          ref: e7726fe880f0f1973a989491a2bae5e799f3d1aa
+          ref: 8bd6d57e16ad7fc5234b3c98f4b64099796c449d
           path: .sdk
           token: ${{ env.GITOPS_PAT }}
 
