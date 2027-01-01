@@ -84,7 +84,9 @@ func printAgentDetail(a *client.Agent) {
 	fmt.Printf("  Name:        %s\n", a.Name)
 	fmt.Printf("  ID:          %s\n", a.ID)
 	fmt.Printf("  Status:      %s\n", status)
-	fmt.Printf("  Key Prefix:  %s…\n", a.KeyPrefix)
+	if a.KeyPrefix != "" {
+		fmt.Printf("  Key Prefix:  %s…\n", a.KeyPrefix)
+	}
 
 	if a.Description != nil {
 		fmt.Printf("  Description: %s\n", *a.Description)
@@ -107,10 +109,7 @@ func printAgentDetail(a *client.Agent) {
 	fmt.Printf("  Registered:  %s\n", formatAgentDate(a.CreatedAt))
 	fmt.Println()
 
-	if !a.IsActive {
-		fmt.Println("  ⚠ This agent is deactivated and will not authenticate.")
-		fmt.Println()
-	} else if status == "offline" {
+	if status == "offline" {
 		fmt.Println("  ⚠ Agent has not reported in over 5 minutes — check that the binary is running.")
 		fmt.Println()
 	} else if status == "pending" {

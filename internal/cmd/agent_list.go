@@ -20,7 +20,7 @@ func NewAgentListCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List all registered agents",
-		Long: `List all active (non-deactivated) agents for the current organization.
+		Long: `List the agents of the current organization, also those that lost contact.
 
 Displays each agent's ID, name, status, hostname, version, and last-seen time.
 Agents are ordered by name.
@@ -117,20 +117,18 @@ func printAgentList(response *client.AgentListResponse) {
 	fmt.Println()
 }
 
-// agentStatus derives the display status string from agent fields.
-// Matches the 4-state logic in AgentStatusBadge on the web UI.
+// agentStatus derives the display status from when the agent was last seen. The API
+// returns no removed agents, and one that it retired after a silent day comes back
+// with its next request, so that one is offline too.
 func agentStatus(a *client.Agent) string {
-	if !a.IsActive {
-		return "inactive"
-	}
-	if a.LastSeenAt == nil {
+	if a.LastSeenAt == nil || a.Status == "pending" {
 		return "pending"
 	}
 	t, err := time.Parse(time.RFC3339, *a.LastSeenAt)
 	if err != nil {
 		return "unknown"
 	}
-	if time.Since(t) > 5*time.Minute {
+	if a.Status == "decommissioned" || time.Since(t) > 5*time.Minute {
 		return "offline"
 	}
 	return "online"

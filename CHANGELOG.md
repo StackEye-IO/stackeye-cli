@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `agent list` and `agent get` show whether an agent is online or offline. Before, every agent was "inactive" (stackeye-8180)
 - Use GetReleaseByTag for specific version downloads (Task #7115)
 - ProgressBar integration tests and stderr pipe detection (Task #8198)
 - Excessive timeout warning for typo detection (Task #8209)
