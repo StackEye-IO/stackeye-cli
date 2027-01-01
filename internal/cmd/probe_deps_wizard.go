@@ -33,13 +33,13 @@ func NewProbeDepsWizardCmd() *cobra.Command {
 		Short: "Interactive dependency setup wizard",
 		Long: `Interactive wizard for setting up probe dependencies.
 
-The wizard helps you configure hierarchical alerting by:
+The wizard helps you set up probe dependencies by:
   1. Auto-detecting infrastructure probes (routers, firewalls, etc.)
   2. Auto-detecting application probes (APIs, databases, etc.)
   3. Creating dependencies where applications depend on infrastructure
 
-This reduces alert noise - when your router goes down, you don't want
-separate alerts for every service behind it.
+Dependencies show what a failure can affect. They don't change alerts yet:
+every probe that fails still sends its own alert.
 
 Infrastructure probes are detected by naming patterns:
   router, firewall, gateway, vpn, dns, network, core, load-balancer
@@ -76,19 +76,18 @@ func runProbeDepsWizard(ctx context.Context) error {
 
 	fmt.Println("=== Probe Dependency Setup Wizard ===")
 	fmt.Println()
-	fmt.Println("This wizard will help you set up hierarchical alerting to reduce")
-	fmt.Println("notification noise when infrastructure failures affect multiple services.")
+	fmt.Println("This wizard will help you record which probes rely on which others.")
+	fmt.Println("Dependencies don't change alerts yet: every probe that fails sends its own alert.")
 	fmt.Println()
 
 	// Fetch all probes
 	reqCtx, cancel := context.WithTimeout(ctx, probeDepsWizardTimeout)
 	defer cancel()
 
-	probesResp, err := client.ListProbes(reqCtx, apiClient, nil)
+	probes, err := fetchAllProbesForExport(reqCtx, apiClient, "", nil)
 	if err != nil {
-		return fmt.Errorf("failed to list probes: %w", err)
+		return err
 	}
-	probes := probesResp.Probes
 
 	if len(probes) == 0 {
 		fmt.Println("No probes found. Create some probes first:")

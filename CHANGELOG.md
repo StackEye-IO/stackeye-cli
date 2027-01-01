@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `probe deps wizard` offers all probes instead of only the first page, and the help of `probe deps` no longer says that alerts of dependent probes are suppressed (stackeye-7746)
 - Use GetReleaseByTag for specific version downloads (Task #7115)
 - ProgressBar integration tests and stderr pipe detection (Task #8198)
 - Excessive timeout warning for typo detection (Task #8209)

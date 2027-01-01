@@ -54,9 +54,7 @@ Examples:
   stackeye probe deps clear "web-server" --direction children
 
   # Skip confirmation prompt
-  stackeye probe deps clear "web-server" --yes
-
-Note: Removing dependencies may cause alerts that were suppressed to become active.`,
+  stackeye probe deps clear "web-server" --yes`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runProbeDepsClearCmd(cmd.Context(), args[0], direction, skipConfirm)
