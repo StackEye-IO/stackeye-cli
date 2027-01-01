@@ -2,6 +2,8 @@ module github.com/StackEye-IO/stackeye-cli
 
 go 1.26.0
 
+toolchain go1.26.12
+
 require (
 	github.com/StackEye-IO/stackeye-go-sdk v0.0.0
 	github.com/google/uuid v1.6.0
