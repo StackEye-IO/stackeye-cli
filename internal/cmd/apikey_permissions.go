@@ -10,7 +10,10 @@ import (
 const apiKeyPermissionsHelp = "comma-separated permissions as resource:action (e.g., probes:read,probes:write); without any, the key can do almost nothing"
 
 // apiKeyPermission matches resource:action, resource:* and *.
-var apiKeyPermission = regexp.MustCompile(`^(\*|[a-z][a-z_-]*:(read|write|delete|\*))$`)
+var apiKeyPermission = regexp.MustCompile(`^(\*|[a-z][a-z_-]*:([a-z][a-z_-]*|\*))$`)
+
+// apiKeyPermissionSwapped matches action:resource, a common slip.
+var apiKeyPermissionSwapped = regexp.MustCompile(`^(read|write|delete|admin|annotate):`)
 
 // apiKeyPermissionsJSON turns "probes:read,probes:write" into the JSON object
 // the API expects, {"probes:read":true,"probes:write":true}. The API decides
@@ -22,7 +25,7 @@ func apiKeyPermissionsJSON(list string) (string, error) {
 	permissions := map[string]bool{}
 	for _, p := range strings.Split(list, ",") {
 		p = strings.TrimSpace(p)
-		if !apiKeyPermission.MatchString(p) {
+		if !apiKeyPermission.MatchString(p) || apiKeyPermissionSwapped.MatchString(p) {
 			return "", fmt.Errorf("invalid --permissions value %q: use resource:action, for example probes:read,alerts:read", p)
 		}
 		permissions[p] = true

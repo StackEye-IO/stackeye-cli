@@ -13,13 +13,14 @@ func TestAPIKeyPermissionsJSON(t *testing.T) {
 		"":                                 "",
 		"probes:read":                      `{"probes:read":true}`,
 		"probes:write, status-pages:write": `{"probes:write":true,"status-pages:write":true}`,
+		"alerts:annotate,probes:admin":     `{"alerts:annotate":true,"probes:admin":true}`,
 		"api_keys:read,probes:*,*":         `{"*":true,"api_keys:read":true,"probes:*":true}`,
 	} {
 		got, err := apiKeyPermissionsJSON(list)
 		require.NoError(t, err, list)
 		assert.Equal(t, want, got, list)
 	}
-	for _, list := range []string{"read:probes", "probes", "probes:read,", `{"probes:read":true}`} {
+	for _, list := range []string{"read:probes", "probes", "probes:read,", "probes:", "probes:Read", `{"probes:read":true}`} {
 		_, err := apiKeyPermissionsJSON(list)
 		assert.ErrorContains(t, err, "use resource:action", list)
 	}

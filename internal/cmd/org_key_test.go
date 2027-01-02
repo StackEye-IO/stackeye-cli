@@ -208,8 +208,13 @@ func TestSetup_UsesSavedLogin(t *testing.T) {
 			configFile = writeEditConfig(t, ks.URL)
 			wiz := interactive.NewWizard(&interactive.WizardOptions{Title: "Test Wizard"})
 			wiz.SetData("apiURL", ks.URL)
-			if got := skipIfAuthenticated(wiz); got != tc.want {
+			var got bool
+			out := captureOutput(t, func() { got = skipIfAuthenticated(wiz) })
+			if got != tc.want {
 				t.Fatalf("skipIfAuthenticated = %v, want %v", got, tc.want)
+			}
+			if n := strings.Count(out, "context target cannot be used"); n > 1 {
+				t.Errorf("the current context was reported %d times:\n%s", n, out)
 			}
 			if got := wiz.GetDataString("orgID"); got != tc.wantOrg {
 				t.Errorf("organization = %q, want %q", got, tc.wantOrg)

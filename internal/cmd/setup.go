@@ -558,7 +558,10 @@ func skipIfAuthenticated(wiz *interactive.Wizard) bool {
 	}
 
 	// Look for a context with this API URL whose key still works, the current one first.
-	for _, name := range append([]string{cfg.CurrentContext}, cfg.ContextNames()...) {
+	for i, name := range append([]string{cfg.CurrentContext}, cfg.ContextNames()...) {
+		if i > 0 && name == cfg.CurrentContext {
+			continue // checked first
+		}
 		saved, err := cfg.GetContext(name)
 		if err != nil || saved == nil || saved.APIURL != apiURL || saved.APIKey == "" {
 			continue
