@@ -62,8 +62,9 @@ and any error messages. Use filters to narrow down results by time range, region
 or status.
 
 Time Range Filtering:
-  The --since flag accepts duration strings like "1h", "24h", "7d", "30d".
-  This filters results to only show checks from that time period.
+  The --since flag accepts duration strings like "1h", "24h", "7d".
+  Without it, the last 24 hours are searched. A period with too many checks
+  is refused: choose a shorter one.
 
 Status Filtering:
   Use --status to filter by result status:
@@ -102,7 +103,7 @@ Examples:
 
 	// Define command-specific flags
 	cmd.Flags().IntVar(&flags.limit, "limit", 20, "maximum number of results to return (default 20, max 100)")
-	cmd.Flags().StringVar(&flags.since, "since", "", "time range filter (e.g., 1h, 24h, 7d, 30d)")
+	cmd.Flags().StringVar(&flags.since, "since", "", "search this far back (e.g., 1h, 24h, 7d; default: 24 hours)")
 	cmd.Flags().StringVar(&flags.region, "region", "", "filter by region")
 	cmd.Flags().StringVar(&flags.status, "status", "", "filter by status: success, failure")
 	cmd.Flags().IntVar(&flags.page, "page", 1, "page number for pagination")
@@ -135,13 +136,14 @@ func runProbeHistory(ctx context.Context, idArg string, flags *probeHistoryFlags
 		}
 	}
 
-	// Validate since flag if provided (check format but actual filtering
-	// may need to be done client-side if API doesn't support it directly)
+	// Without --since the API searches its default, the last 24 hours.
+	var from time.Time
 	if flags.since != "" {
-		_, err := parseSinceDuration(flags.since)
+		since, err := parseSinceDuration(flags.since)
 		if err != nil {
 			return fmt.Errorf("invalid since value %q: %w", flags.since, err)
 		}
+		from = time.Now().Add(-since)
 	}
 
 	// Get authenticated API client
@@ -162,6 +164,7 @@ func runProbeHistory(ctx context.Context, idArg string, flags *probeHistoryFlags
 		Limit:  flags.limit,
 		Region: flags.region,
 		Status: flags.status,
+		From:   from,
 	}
 
 	// Call SDK to get probe results with timeout
@@ -170,7 +173,7 @@ func runProbeHistory(ctx context.Context, idArg string, flags *probeHistoryFlags
 
 	results, err := client.GetProbeResults(reqCtx, apiClient, probeID, opts)
 	if err != nil {
-		return fmt.Errorf("failed to get probe history: %w", err)
+		return checkHistoryError("failed to get probe history", err)
 	}
 
 	// Handle empty results
@@ -179,7 +182,7 @@ func runProbeHistory(ctx context.Context, idArg string, flags *probeHistoryFlags
 	}
 
 	// Convert SDK results to output format
-	historyOutput := convertToHistoryOutput(probeID, results, flags)
+	historyOutput := convertToHistoryOutput(probeID, results)
 
 	// Print the results using the configured output format
 	return output.Print(historyOutput)
@@ -214,23 +217,28 @@ func parseSinceDuration(since string) (time.Duration, error) {
 	return d, nil
 }
 
+// historyRangeTooLargeCode is the API's 422 code for a period with more checks
+// than it reads at once.
+const historyRangeTooLargeCode client.ErrorCode = "probe_history_range_too_large"
+
+// checkHistoryError adds what was being done to err. When the period has too
+// many checks, it shows the API's reason and which period to use instead.
+func checkHistoryError(doing string, err error) error {
+	if apiErr := client.IsAPIError(err); apiErr != nil && apiErr.Code == historyRangeTooLargeCode {
+		return &friendlyAPIError{
+			msg: apiErr.Message + " For example: --since 24h. To see an older day, use 'stackeye probe logs' with " +
+				"--since and --until, for example --since 8d --until 7d.",
+			apiErr: err,
+		}
+	}
+	return fmt.Errorf("%s: %w", doing, err)
+}
+
 // convertToHistoryOutput converts SDK probe results to the CLI output format.
-func convertToHistoryOutput(probeID uuid.UUID, results *client.ProbeResultListResponse, flags *probeHistoryFlags) *ProbeHistoryOutput {
+func convertToHistoryOutput(probeID uuid.UUID, results *client.ProbeResultListResponse) *ProbeHistoryOutput {
 	entries := make([]ProbeHistoryEntry, 0, len(results.Results))
 
-	// Calculate cutoff time if --since flag was provided
-	var cutoffTime time.Time
-	if flags.since != "" {
-		duration, _ := parseSinceDuration(flags.since) // Already validated
-		cutoffTime = time.Now().Add(-duration)
-	}
-
 	for _, r := range results.Results {
-		// Apply client-side time filtering if the API doesn't support it
-		if !cutoffTime.IsZero() && r.CheckedAt.Before(cutoffTime) {
-			continue
-		}
-
 		entry := ProbeHistoryEntry{
 			ID:             r.ID,
 			CheckedAt:      r.CheckedAt,
