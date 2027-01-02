@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `device list` with a PATCHES column and `--patch`, `device patch-status` and `device patch-summary` show pending updates and required reboots (stackeye-7486)
 - `channel create`, `channel update` and `channel wizard` accept sms channels again; the API decides whether SMS is available, and its refusal is shown as "SMS is not available yet on this StackEye account" (stackeye-7104)
 - `channel create` and `channel update` require explicit SMS consent for sms channels: `--sms-consent`, or an interactive prompt that shows the consent terms. `--yes` and `--no-input` never imply consent (stackeye-7104)
 - Dynamic shell completion for context commands (Task #7163)
@@ -54,6 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `api-key create`, `probe deps list` and `probe deps tree` follow `-o json` and `-o yaml`. They always printed the table
 - `api-key create --permissions` works again. It takes the API's names, such as `probes:read,alerts:read`; before, every value was refused. A key created without permissions now comes with a note that it can do almost nothing
 - `private-region rotate-key` and `private-region revoke` are gone, because private regions no longer have bootstrap keys. Use `enrollment-key create --capability private_relay --private-region <id>`, `enrollment-key rotate` and `enrollment-key revoke`
+- `agent list` and `agent get` show whether an agent is online or offline. Before, every agent was "inactive" (stackeye-8180)
 - Use GetReleaseByTag for specific version downloads (Task #7115)
 - ProgressBar integration tests and stderr pipe detection (Task #8198)
 - Excessive timeout warning for typo detection (Task #8209)

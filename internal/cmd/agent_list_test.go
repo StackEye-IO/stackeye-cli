@@ -2,6 +2,7 @@
 package cmd
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -104,49 +105,29 @@ func TestFormatAgentDate(t *testing.T) {
 	}
 }
 
-// TestAgentStatus verifies the status derivation logic.
+// TestAgentStatus reads agents in the shape the API sends them, which has a status
+// and no is_active (stackeye-8180).
 func TestAgentStatus(t *testing.T) {
-	recentTime := time.Now().Add(-1 * time.Minute).Format(time.RFC3339)
-	staleTime := time.Now().Add(-10 * time.Minute).Format(time.RFC3339)
-	malformedTime := "not-a-valid-timestamp"
-
-	tests := []struct {
-		name     string
-		agent    client.Agent
-		expected string
-	}{
-		{
-			name:     "inactive agent",
-			agent:    client.Agent{IsActive: false},
-			expected: "inactive",
-		},
-		{
-			name:     "pending agent (never seen)",
-			agent:    client.Agent{IsActive: true, LastSeenAt: nil},
-			expected: "pending",
-		},
-		{
-			name:     "online agent (seen recently)",
-			agent:    client.Agent{IsActive: true, LastSeenAt: &recentTime},
-			expected: "online",
-		},
-		{
-			name:     "offline agent (stale heartbeat)",
-			agent:    client.Agent{IsActive: true, LastSeenAt: &staleTime},
-			expected: "offline",
-		},
-		{
-			name:     "unknown status (malformed timestamp)",
-			agent:    client.Agent{IsActive: true, LastSeenAt: &malformedTime},
-			expected: "unknown",
-		},
+	seen := func(ago time.Duration) string {
+		return `,"last_seen_at":"` + time.Now().Add(-ago).UTC().Format(time.RFC3339Nano) + `"`
 	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := agentStatus(&tt.agent)
-			if result != tt.expected {
-				t.Errorf("agentStatus() = %q, want %q", result, tt.expected)
+	for name, tt := range map[string]struct{ status, lastSeen, want string }{
+		"seen a minute ago":          {"active", seen(time.Minute), "online"},
+		"silent, not yet marked":     {"active", seen(10 * time.Minute), "offline"},
+		"silent, marked by the API":  {"offline", seen(10 * time.Minute), "offline"},
+		"silent for more than a day": {"decommissioned", seen(30 * time.Hour), "offline"},
+		"never seen":                 {"active", "", "pending"},
+		"not registered yet":         {"pending", "", "pending"},
+		"a time that can't be read":  {"active", `,"last_seen_at":"soon"`, "unknown"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var agent client.Agent
+			body := `{"id":"a1b2c3d4-e5f6-7890-abcd-ef1234567890","name":"web","type":"private","status":"` + tt.status + `"` + tt.lastSeen + `}`
+			if err := json.Unmarshal([]byte(body), &agent); err != nil {
+				t.Fatal(err)
+			}
+			if got := agentStatus(&agent); got != tt.want {
+				t.Errorf("agentStatus() = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -188,7 +169,7 @@ func TestPrintAgentList_DoesNotPanic(t *testing.T) {
 						AgentVersion: &ver,
 						Hostname:     &host,
 						IPAddress:    &ip,
-						IsActive:     true,
+						Status:       "active",
 						CreatedAt:    "2026-01-01T00:00:00Z",
 						UpdatedAt:    "2026-01-01T00:00:00Z",
 					},
@@ -207,7 +188,7 @@ func TestPrintAgentList_DoesNotPanic(t *testing.T) {
 						ID:        "b2c3d4e5-f6a7-8901-bcde-f12345678901",
 						Name:      "deactivated-agent",
 						KeyPrefix: "se_ag_cd34",
-						IsActive:  false,
+						Status:    "decommissioned",
 						CreatedAt: "2026-01-01T00:00:00Z",
 						UpdatedAt: "2026-01-01T00:00:00Z",
 					},

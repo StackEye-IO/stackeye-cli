@@ -10,8 +10,8 @@ import "github.com/spf13/cobra"
 func NewDeviceCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "device",
-		Short: "Manage device tag and region associations",
-		Long: `Manage device tag and region associations.
+		Short: "List devices, and manage their tags and regions",
+		Long: `List devices with their patch state, and manage their tags and regions.
 
 Devices are monitored hosts (servers, appliances, etc.) that can be tagged
 and assigned to monitoring regions, same as the region assignments used for
@@ -21,6 +21,9 @@ evaluator resolves when an alert's scope is set to a tag or region.
 The device can be specified by UUID or by exact name match.
 
 Available Commands:
+  list             List devices with their patch state
+  patch-status     Show a device's patch state from every source
+  patch-summary    Count devices by patch state
   tag              Attach a tag to a device
   tag list         List a device's tags
   untag            Remove a tag from a device
@@ -29,6 +32,9 @@ Available Commands:
   region unassign   Remove a device's region assignment
 
 Examples:
+  # List devices with pending security updates
+  stackeye device list --patch security_pending
+
   # Attach tags to a device
   stackeye device tag web-01 env=production tier=backend
 
@@ -52,6 +58,9 @@ For more information about a specific command:
 	}
 
 	// Register subcommands
+	cmd.AddCommand(NewDeviceListCmd())
+	cmd.AddCommand(NewDevicePatchStatusCmd())
+	cmd.AddCommand(NewDevicePatchSummaryCmd())
 	cmd.AddCommand(NewDeviceTagCmd())
 	cmd.AddCommand(NewDeviceUntagCmd())
 	cmd.AddCommand(NewDeviceRegionCmd())
