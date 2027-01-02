@@ -98,25 +98,17 @@ func runProbeDepsTreeCmd(ctx context.Context, orgIDArg, probeIDArg string, useAS
 		return fmt.Errorf("failed to initialize API client: %w", err)
 	}
 
-	// If no org ID provided, get it from the CLI config context
+	// An API key belongs to one organization, so ask the API which one.
 	if parsedOrgID == uuid.Nil {
-		// Use the config root resolved (--context, then STACKEYE_CONTEXT,
-		// then the file's current_context): the same context whose key
-		// api.GetClient authenticated with (stackeye-6984).
-		cfg := GetConfig()
-		if cfg == nil {
-			return fmt.Errorf("failed to load config: %w", api.ErrConfigNotLoaded)
+		verifyCtx, cancel := context.WithTimeout(ctx, probeDepsTreeTimeout)
+		defer cancel()
+		org, orgErr := keyOrganization(verifyCtx, apiClient)
+		if orgErr != nil {
+			return orgErr
 		}
-		currentCtx, ctxErr := cfg.GetCurrentContext()
-		if ctxErr != nil {
-			return fmt.Errorf("no current context: %w (run 'stackeye login' first)", ctxErr)
-		}
-		if currentCtx.OrganizationID == "" {
-			return fmt.Errorf("no organization selected. Use 'stackeye org switch <org>' to select one")
-		}
-		parsedOrgID, err = uuid.Parse(currentCtx.OrganizationID)
+		parsedOrgID, err = uuid.Parse(org.OrganizationID)
 		if err != nil {
-			return fmt.Errorf("invalid organization ID in config: %w", err)
+			return fmt.Errorf("the API returned an invalid organization ID: %w", err)
 		}
 	}
 
@@ -130,7 +122,7 @@ func runProbeDepsTreeCmd(ctx context.Context, orgIDArg, probeIDArg string, useAS
 	}
 
 	// Check output format
-	printer := output.NewPrinter(nil)
+	printer := output.NewPrinter(GetConfig())
 	format := printer.Format()
 	if format == sdkoutput.FormatJSON || format == sdkoutput.FormatYAML {
 		return output.Print(tree)

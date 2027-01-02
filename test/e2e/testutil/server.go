@@ -217,8 +217,43 @@ func (ms *MockServer) RegisterDefaultRoutes() {
 
 	// Probe create - SDK expects Probe struct directly
 	ms.Register("POST", "/v1/probes", func(w http.ResponseWriter, r *http.Request, _ []string) {
+		// Like the API, refuse a probe without exactly one device or service.
+		var owner struct {
+			DeviceID  *string `json:"device_id"`
+			ServiceID *string `json:"service_id"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&owner); err != nil {
+			RespondWithError(w, http.StatusBadRequest, "invalid request body")
+			return
+		}
+		if (owner.DeviceID == nil) == (owner.ServiceID == nil) {
+			RespondWithError(w, http.StatusBadRequest, "probe_owner_required")
+			return
+		}
 		probe := NewProbeFixture()
 		RespondWithJSON(w, http.StatusCreated, probe)
+	})
+
+	// Services and devices - {status, data: {...}}
+	ms.Register("GET", "/v1/services", func(w http.ResponseWriter, _ *http.Request, _ []string) {
+		RespondWithJSON(w, http.StatusOK, map[string]any{"status": "success", "data": map[string]any{
+			"services": []map[string]any{{"id": ServiceID1, "name": "Web shop", "probe_count": 0}, {"id": ServiceID2, "name": "Older service", "probe_count": 2}},
+		}})
+	})
+	ms.Register("POST", "/v1/services", func(w http.ResponseWriter, r *http.Request, _ []string) {
+		var body struct{ Name string }
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Name == "" {
+			RespondWithError(w, http.StatusBadRequest, "name_required")
+			return
+		}
+		RespondWithJSON(w, http.StatusCreated, map[string]any{"status": "success", "data": map[string]any{
+			"service": map[string]any{"id": NewServiceID, "name": body.Name},
+		}})
+	})
+	ms.Register("GET", "/v1/devices", func(w http.ResponseWriter, _ *http.Request, _ []string) {
+		RespondWithJSON(w, http.StatusOK, map[string]any{"status": "success", "data": map[string]any{
+			"devices": []map[string]any{{"id": DeviceID1, "name": "web-01"}},
+		}})
 	})
 
 	// Probe update - SDK expects Probe struct directly

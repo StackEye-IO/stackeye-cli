@@ -68,7 +68,8 @@ Required Flags:
   --duration    Duration in minutes (how long the mute should last)
 
 Scope-Specific Flags:
-  --probe-id    Probe UUID (required when scope is "probe")
+  --probe-id    Probe name or ID (required when scope is "probe");
+                see 'stackeye probe list -o wide'
   --channel-id  Channel UUID (required when scope is "channel")
   --alert-type  Alert type (required when scope is "alert_type")
 
@@ -83,7 +84,7 @@ Examples:
   stackeye mute create --scope organization --duration 60
 
   # Mute alerts for a specific probe for 2 hours
-  stackeye mute create --scope probe --probe-id <uuid> --duration 120
+  stackeye mute create --scope probe --probe-id "Website" --duration 120
 
   # Mute a notification channel for 30 minutes
   stackeye mute create --scope channel --channel-id <uuid> --duration 30 \
@@ -93,7 +94,7 @@ Examples:
   stackeye mute create --scope alert_type --alert-type ssl_expiry --duration 1440
 
   # Create a scheduled maintenance window starting tomorrow
-  stackeye mute create --scope probe --probe-id <uuid> --duration 120 \
+  stackeye mute create --scope probe --probe-id "Website" --duration 120 \
     --starts-at 2024-01-15T02:00:00Z \
     --maintenance --maintenance-name "Server upgrade"
 
@@ -110,7 +111,7 @@ Examples:
 	cmd.Flags().IntVar(&flags.duration, "duration", 0, "duration in minutes")
 
 	// Scope-specific flags
-	cmd.Flags().StringVar(&flags.probeID, "probe-id", "", "probe UUID (required for scope=probe)")
+	cmd.Flags().StringVar(&flags.probeID, "probe-id", "", "probe name or ID (required for scope=probe, see 'stackeye probe list -o wide')")
 	cmd.Flags().StringVar(&flags.channelID, "channel-id", "", "channel UUID (required for scope=channel)")
 	cmd.Flags().StringVar(&flags.alertType, "alert-type", "", "alert type: status_down, ssl_expiry, ssl_invalid, slow_response, domain_expiry, dns_record_missing, dns_record_mismatch, security_headers, cert_transparency (required for scope=alert_type)")
 
@@ -148,6 +149,14 @@ func runMuteCreate(ctx context.Context, flags *muteCreateFlags) error {
 	apiClient, err := api.GetClient()
 	if err != nil {
 		return fmt.Errorf("failed to initialize API client: %w", err)
+	}
+
+	if req.ScopeType == client.MuteScopeProbe {
+		probeID, err := resolveProbeFlag(ctx, apiClient, flags.probeID)
+		if err != nil {
+			return err
+		}
+		req.ProbeID = &probeID
 	}
 
 	// Call SDK to create mute with timeout
@@ -236,12 +245,7 @@ func setMuteScopeFields(req *client.CreateMuteRequest, scopeType client.MuteScop
 		if flags.probeID == "" {
 			return fmt.Errorf("--probe-id is required when scope is \"probe\"")
 		}
-		probeUUID, err := uuid.Parse(flags.probeID)
-		if err != nil {
-			return fmt.Errorf("invalid --probe-id: must be a valid UUID: %w", err)
-		}
-		req.ProbeID = &probeUUID
-		return nil
+		return nil // the caller resolves the name or ID
 
 	case client.MuteScopeChannel:
 		if flags.channelID == "" {

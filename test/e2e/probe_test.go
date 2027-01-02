@@ -1,9 +1,15 @@
 package e2e
 
 import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/StackEye-IO/stackeye-cli/test/e2e/testutil"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // TestProbeList tests the probe list command.
@@ -85,6 +91,47 @@ func TestProbeCreate(t *testing.T) {
 		env.AssertContains(result, "New Probe")
 		env.AssertAPICall("POST", "/v1/probes")
 	})
+
+	// Each command must name exactly one owner; the mock API refuses the rest.
+	importFile := filepath.Join(t.TempDir(), "probes.yaml")
+	require.NoError(t, os.WriteFile(importFile, []byte(`
+- {name: From flag, url: "https://example.com", check_type: http}
+- {name: Own device, url: "https://example.com", check_type: http, device: web-01}
+`), 0o600))
+	create := []string{"probe", "create", "--name", "New", "--url", "https://example.com"}
+	for _, tt := range []struct {
+		name string
+		args []string
+		want []string // field and ID of each create request
+	}{
+		{"new service", create, []string{"service_id " + testutil.NewServiceID}},
+		{"unused service with the probe's name", []string{"probe", "create", "--name", "Web shop", "--url", "https://example.com"}, []string{"service_id " + testutil.ServiceID1}},
+		{"used service with the probe's name", []string{"probe", "create", "--name", "Older service", "--url", "https://example.com"}, []string{"service_id " + testutil.NewServiceID}},
+		{"service by name", append(create[:len(create):len(create)], "--service", "older service"), []string{"service_id " + testutil.ServiceID2}},
+		{"device by name", append(create[:len(create):len(create)], "--device", "web-01"), []string{"device_id " + testutil.DeviceID1}},
+		{"import", []string{"probe", "import", "--file", importFile, "--service", "Older service"},
+			[]string{"service_id " + testutil.ServiceID2, "device_id " + testutil.DeviceID1}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			env.ClearAPICalls()
+			env.RunSuccess(tt.args...)
+
+			var got []string
+			for _, call := range env.GetAPICalls() {
+				if call.Method != "POST" || call.Path != "/v1/probes" {
+					continue
+				}
+				var body map[string]any
+				require.NoError(t, json.Unmarshal([]byte(call.Body), &body))
+				for _, field := range []string{"device_id", "service_id"} {
+					if id, ok := body[field]; ok {
+						got = append(got, fmt.Sprintf("%s %v", field, id))
+					}
+				}
+			}
+			assert.Equal(t, tt.want, got)
+		})
+	}
 
 	t.Run("missing required flags", func(t *testing.T) {
 		env.ClearAPICalls()

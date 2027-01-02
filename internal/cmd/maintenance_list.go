@@ -32,7 +32,7 @@ func NewMaintenanceListCmd() *cobra.Command {
 		Long: `List all scheduled maintenance windows in your organization.
 
 Displays maintenance window status, scope, target, duration, expiration time,
-name, and reason. By default, only active (non-expired) windows are shown.
+name, and reason. By default, only active and scheduled windows are shown.
 
 Maintenance windows are named periods during which alert notifications are
 suppressed. They provide better tracking than ad-hoc mutes for planned
@@ -44,6 +44,7 @@ Scope Types:
 
 Status Values:
   ACTIVE        Maintenance window is currently in effect
+  SCHEDULED     Maintenance window starts later
   EXPIRED       Maintenance window has ended
 
 Examples:
@@ -113,7 +114,7 @@ func runMaintenanceList(ctx context.Context, flags *maintenanceListFlags) error 
 
 	// Handle empty results
 	if len(result.Data) == 0 {
-		msg := "No active maintenance windows found"
+		msg := "No active or scheduled maintenance windows found"
 		if flags.includeExpired {
 			msg = "No maintenance windows found"
 		}

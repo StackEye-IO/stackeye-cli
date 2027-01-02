@@ -10,7 +10,6 @@ import (
 	"github.com/StackEye-IO/stackeye-cli/internal/dryrun"
 	"github.com/StackEye-IO/stackeye-cli/internal/output"
 	"github.com/StackEye-IO/stackeye-go-sdk/client"
-	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 )
 
@@ -53,7 +52,7 @@ Required Flags:
   --duration  Duration in minutes (how long the window should last)
 
 Scope Flags (choose one):
-  --probe-id          Maintenance for a specific probe (requires UUID)
+  --probe-id          Maintenance for a specific probe (name or ID, see 'stackeye probe list -o wide')
   --organization-wide Maintenance applies to entire organization
 
 Optional Flags:
@@ -63,7 +62,7 @@ Optional Flags:
 Examples:
   # Schedule a 2-hour maintenance window for a specific probe
   stackeye maintenance create --name "Server Upgrade" \
-    --probe-id <uuid> --duration 120
+    --probe-id "Website" --duration 120
 
   # Schedule organization-wide maintenance starting immediately
   stackeye maintenance create --name "Network Migration" \
@@ -71,13 +70,13 @@ Examples:
 
   # Schedule future maintenance with reason
   stackeye maintenance create --name "Database Maintenance" \
-    --probe-id <uuid> --duration 180 \
+    --probe-id "Website" --duration 180 \
     --starts-at 2024-01-15T02:00:00Z \
     --reason "Scheduled PostgreSQL upgrade to version 16"
 
   # Quick 30-minute maintenance window
   stackeye maintenance create --name "Hotfix Deploy" \
-    --probe-id <uuid> --duration 30`,
+    --probe-id "Website" --duration 30`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runMaintenanceCreate(cmd.Context(), flags)
 		},
@@ -88,7 +87,7 @@ Examples:
 	cmd.Flags().IntVar(&flags.duration, "duration", 0, "duration in minutes (required)")
 
 	// Scope flags
-	cmd.Flags().StringVar(&flags.probeID, "probe-id", "", "probe UUID for probe-specific maintenance")
+	cmd.Flags().StringVar(&flags.probeID, "probe-id", "", "probe name or ID for probe-specific maintenance (see 'stackeye probe list -o wide')")
 	cmd.Flags().BoolVar(&flags.organizationWide, "organization-wide", false, "apply maintenance to entire organization")
 
 	// Optional flags
@@ -128,6 +127,14 @@ func runMaintenanceCreate(ctx context.Context, flags *maintenanceCreateFlags) er
 	apiClient, err := api.GetClient()
 	if err != nil {
 		return fmt.Errorf("failed to initialize API client: %w", err)
+	}
+
+	if req.ScopeType == client.MuteScopeProbe {
+		probeID, err := resolveProbeFlag(ctx, apiClient, flags.probeID)
+		if err != nil {
+			return err
+		}
+		req.ProbeID = &probeID
 	}
 
 	// Call SDK to create maintenance window (via CreateMute with IsMaintenanceWindow=true)
@@ -176,12 +183,7 @@ func buildMaintenanceRequest(flags *maintenanceCreateFlags) (*client.CreateMuteR
 	if hasOrgWide {
 		req.ScopeType = client.MuteScopeOrganization
 	} else {
-		req.ScopeType = client.MuteScopeProbe
-		probeUUID, err := uuid.Parse(flags.probeID)
-		if err != nil {
-			return nil, fmt.Errorf("invalid --probe-id: must be a valid UUID: %w", err)
-		}
-		req.ProbeID = &probeUUID
+		req.ScopeType = client.MuteScopeProbe // the caller resolves --probe-id
 	}
 
 	// Set optional fields

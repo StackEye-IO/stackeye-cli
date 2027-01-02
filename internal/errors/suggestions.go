@@ -124,7 +124,7 @@ func InvalidValueError(flagName, value string, validOptions []string) error {
 //
 // Example output:
 //
-//	Invalid value "abc" for --interval: must be a number between 30 and 3600
+//	Invalid value "abc" for --interval: must be a number between 15 and 300
 func InvalidValueWithHintError(flagName, value, hint string) error {
 	return fmt.Errorf("invalid value %q for %s: %s", value, flagName, hint)
 }

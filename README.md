@@ -310,10 +310,10 @@ For non-interactive environments (CI/CD pipelines, scripts, Docker containers), 
 # Set API key via environment variable
 export STACKEYE_API_KEY=se_your_api_key_here
 
-# Setup and verify configuration
-stackeye setup --no-input
+# Check the key
+stackeye whoami
 
-# Create probes using stored credentials
+# Create probes. Nothing is saved, so no setup is needed
 stackeye probe create --name "Production API" --url https://api.example.com
 ```
 
@@ -410,9 +410,9 @@ jobs:
 
 | Command | Description |
 |---------|-------------|
-| `stackeye org list` | List accessible organizations |
-| `stackeye org get` | Get current organization details |
-| `stackeye org switch <id>` | Switch to a different organization |
+| `stackeye org list` | List the organizations you are logged in to |
+| `stackeye org get` | Show the organization of the API key in use |
+| `stackeye org switch <id\|name>` | Switch to a different organization |
 | `stackeye dashboard` | Display dashboard overview |
 | `stackeye region list` | List available monitoring regions |
 | `stackeye region status` | Show health status of monitoring regions |
@@ -471,7 +471,7 @@ jobs:
 | `stackeye agent register` | Register a new self-hosted agent |
 | `stackeye private-region list` | List all private monitoring regions |
 | `stackeye private-region create` | Create a new private monitoring region |
-| `stackeye private-region rotate-key <id>` | Rotate the bootstrap key for a private region |
+| `stackeye enrollment-key create` | Create a key that lets a Station join, also for a private region |
 | `stackeye billing status` | Show current billing status |
 | `stackeye billing usage` | Show current resource usage against plan limits |
 | `stackeye billing invoices` | List billing invoices |
@@ -613,8 +613,8 @@ preferences:
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `STACKEYE_API_URL` | Override API URL | `https://api.stackeye.io` |
-| `STACKEYE_API_KEY` | Override API key | (from config) |
+| `STACKEYE_API_URL` | Override API URL | (from config, else `https://api.stackeye.io`) |
+| `STACKEYE_API_KEY` | API key to use instead of the saved one; no login or setup needed | (from config) |
 | `STACKEYE_CONFIG` | Custom config file path | `~/.config/stackeye/config.yaml` |
 | `NO_COLOR` | Disable colored output | (unset) |
 

@@ -43,14 +43,17 @@ Required Flags:
   --role                   New role to assign (required)
 
 Roles:
-  owner    Full control including billing, settings, and member management
   admin    Manage team members and all organization resources
   member   Create and manage probes, alerts, and channels
   viewer   Read-only access to all resources
 
+Changing roles needs an API key made on the website that has this permission.
+StackEye can refuse to let an API key make someone an admin. An owner or admin
+can then do it on the website, where ownership is also transferred.
+
 Examples:
   # Update role by member ID
-  stackeye team update-role --member-id 42 --role admin
+  stackeye team update-role --member-id 42 --role member
 
   # Update role by email address
   stackeye team update-role --email {user_email} --role viewer
@@ -67,7 +70,7 @@ Examples:
 	cmd.Flags().StringVar(&flags.email, "email", "", "member email address")
 
 	// Required role flag
-	cmd.Flags().StringVar(&flags.role, "role", "", "new role: owner, admin, member, viewer (required)")
+	cmd.Flags().StringVar(&flags.role, "role", "", "new role: admin, member, viewer (required)")
 	if err := cmd.MarkFlagRequired("role"); err != nil {
 		panic(fmt.Sprintf("failed to mark role flag as required: %v", err))
 	}
@@ -91,8 +94,8 @@ func validateTeamUpdateRoleFlags(flags *teamUpdateRoleFlags) error {
 		return fmt.Errorf("role is required")
 	}
 	role := strings.ToLower(flags.role)
-	if !slices.Contains(validTeamRoles, role) {
-		return clierrors.InvalidValueError("--role", flags.role, clierrors.ValidTeamRoles)
+	if !slices.Contains(assignableTeamRoles, role) {
+		return clierrors.InvalidValueError("--role", flags.role, assignableTeamRoles)
 	}
 
 	return nil

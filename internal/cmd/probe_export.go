@@ -34,6 +34,8 @@ type probeExportFlags struct {
 type probeExportConfig struct {
 	Name                   string             `json:"name" yaml:"name"`
 	URL                    string             `json:"url" yaml:"url"`
+	Device                 string             `json:"device,omitempty" yaml:"device,omitempty"`   // import only
+	Service                string             `json:"service,omitempty" yaml:"service,omitempty"` // import only
 	CheckType              string             `json:"check_type" yaml:"check_type"`
 	Method                 string             `json:"method" yaml:"method"`
 	Headers                map[string]string  `json:"headers,omitempty" yaml:"headers,omitempty"`

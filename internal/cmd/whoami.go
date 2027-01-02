@@ -3,13 +3,13 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/StackEye-IO/stackeye-cli/internal/api"
 	"github.com/StackEye-IO/stackeye-cli/internal/output"
 	"github.com/StackEye-IO/stackeye-go-sdk/client"
-	"github.com/StackEye-IO/stackeye-go-sdk/config"
 	sdkoutput "github.com/StackEye-IO/stackeye-go-sdk/output"
 	"github.com/spf13/cobra"
 )
@@ -67,25 +67,18 @@ func runWhoami() error {
 		return signedOut("Run 'stackeye login' to authenticate.")
 	}
 
-	// Check if there's a current context
-	if cfg.CurrentContext == "" {
+	creds, err := api.GetCredentials()
+	switch {
+	case errors.Is(err, api.ErrNoCurrentContext):
 		return signedOut("No context configured. Run 'stackeye login' to authenticate.")
-	}
-
-	// Get the current context
-	ctx, err := cfg.GetCurrentContext()
-	if err != nil {
+	case errors.Is(err, api.ErrNoAPIKey):
+		return signedOut(fmt.Sprintf("No credentials for context '%s'. Run 'stackeye login' to authenticate.", cfg.CurrentContext))
+	case err != nil:
 		return signedOut(fmt.Sprintf("Context '%s' not found. Run 'stackeye login' to authenticate.", cfg.CurrentContext))
 	}
 
-	// Check if there's an API key
-	if ctx.APIKey == "" {
-		return signedOut(fmt.Sprintf("No credentials for context '%s'. Run 'stackeye login' to authenticate.", cfg.CurrentContext))
-	}
-
 	// Create API client and verify credentials (with verbosity options)
-	opts := api.GetClientOptions()
-	apiClient := client.New(ctx.APIKey, ctx.EffectiveAPIURL(), opts...)
+	apiClient := client.New(creds.APIKey, creds.APIURL, api.GetClientOptions()...)
 
 	reqCtx, cancel := context.WithTimeout(context.Background(), whoamiTimeout)
 	defer cancel()
@@ -105,8 +98,8 @@ func runWhoami() error {
 		// Project only display fields. The context itself contains the API key.
 		return printer.Print(whoamiOutput{
 			Valid:            verifyResp.Valid,
-			Context:          cfg.CurrentContext,
-			APIURL:           ctx.EffectiveAPIURL(),
+			Context:          creds.Source,
+			APIURL:           creds.APIURL,
 			OrganizationID:   verifyResp.OrganizationID,
 			OrganizationName: verifyResp.OrganizationName,
 			AuthType:         verifyResp.AuthType,
@@ -117,7 +110,7 @@ func runWhoami() error {
 	}
 
 	// Print user and organization information
-	printWhoamiInfoFromVerify(cfg.CurrentContext, ctx, verifyResp)
+	printWhoamiInfoFromVerify(creds, verifyResp)
 
 	return nil
 }
@@ -136,7 +129,7 @@ type whoamiOutput struct {
 
 // printWhoamiInfoFromVerify formats and prints the user and context information
 // from the CLI credential verification response.
-func printWhoamiInfoFromVerify(contextName string, ctx *config.Context, resp *client.CLIVerifyResponse) {
+func printWhoamiInfoFromVerify(creds api.Credentials, resp *client.CLIVerifyResponse) {
 	fmt.Println()
 
 	// User info (if available from API key creator)
@@ -152,9 +145,9 @@ func printWhoamiInfoFromVerify(contextName string, ctx *config.Context, resp *cl
 	}
 
 	// Context info
-	fmt.Printf("Context:      %s\n", contextName)
+	fmt.Printf("Context:      %s\n", creds.Source)
 	fmt.Printf("Organization: %s (%s)\n", resp.OrganizationName, resp.OrganizationID)
-	fmt.Printf("API URL:      %s\n", ctx.EffectiveAPIURL())
+	fmt.Printf("API URL:      %s\n", creds.APIURL)
 	fmt.Printf("Auth Type:    %s\n", resp.AuthType)
 
 	fmt.Println()

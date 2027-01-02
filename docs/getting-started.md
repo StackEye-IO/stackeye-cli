@@ -131,6 +131,17 @@ Use 'stackeye probe get {probe_id}' to view status.
 - **Regions**: Where checks run from (default: all active regions)
 - **Status**: Initially "pending" until the first check completes
 
+### Device or Service
+
+Every probe belongs to one device or one service. If you name neither, a new service is created and named after the probe. Outage alerts are grouped by service. To let probes share a service, or to choose a device, use `--service` or `--device` with a name or an ID:
+
+```bash
+stackeye probe create \
+  --name "Checkout" \
+  --url https://shop.example.com/checkout \
+  --service "Web shop"
+```
+
 ### Probe Options
 
 You can customize your probe with additional options:
@@ -450,14 +461,18 @@ stackeye probe get "My Website" -o json
 
 ### Multiple Organizations
 
-If you have access to multiple organizations:
+An API key belongs to one organization. If you have access to several, log in
+once for each of them and choose the organization in the browser:
 
 ```bash
-# List available organizations
+# Add another organization
+stackeye login
+
+# List the organizations you are logged in to
 stackeye org list
 
 # Switch organizations
-stackeye org switch {org_id}
+stackeye org switch "{org_name}"
 
 # Or use contexts for quick switching
 stackeye context list
@@ -514,7 +529,7 @@ Now that you have monitoring set up, explore these advanced features:
   # --duration is in minutes; --starts-at is RFC3339 (defaults to now if omitted)
   stackeye maintenance create \
     --name "{window_name}" \
-    --probe-id {probe_id} \
+    --probe-id "{probe_name}" \
     --starts-at "{start_rfc3339}" \
     --duration 120
   ```

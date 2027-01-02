@@ -14,16 +14,24 @@ var userCodePattern = regexp.MustCompile(`^[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}
 // Pin both origins before starting any request. Never open a server-provided
 // redirect, even if its host appears to be a StackEye subdomain.
 func verificationPage(apiURL string) (string, error) {
-	switch strings.TrimRight(apiURL, "/") {
-	case DefaultAPIURL:
-		return "https://app.stackeye.io/cli-auth", nil
-	case "https://api-dev.stackeye.io":
-		return "https://app-dev.stackeye.io/cli-auth", nil
-	case "https://api-staging.stackeye.io":
-		return "https://app-staging.stackeye.io/cli-auth", nil
-	default:
+	origin, ok := WebOrigin(apiURL)
+	if !ok {
 		return "", errors.New("interactive login requires a StackEye production, staging or dev API origin")
 	}
+	return origin + "/cli-auth", nil
+}
+
+// WebOrigin returns the website that belongs to a StackEye API origin.
+func WebOrigin(apiURL string) (string, bool) {
+	switch strings.TrimRight(apiURL, "/") {
+	case DefaultAPIURL:
+		return "https://app.stackeye.io", true
+	case "https://api-dev.stackeye.io":
+		return "https://app-dev.stackeye.io", true
+	case "https://api-staging.stackeye.io":
+		return "https://app-staging.stackeye.io", true
+	}
+	return "", false
 }
 
 func showApproval(opts Options, page, code string) {

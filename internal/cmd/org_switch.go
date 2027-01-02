@@ -4,11 +4,14 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/StackEye-IO/stackeye-cli/internal/api"
 	"github.com/StackEye-IO/stackeye-cli/internal/config"
 	"github.com/StackEye-IO/stackeye-cli/internal/output"
+	sdkconfig "github.com/StackEye-IO/stackeye-go-sdk/config"
 	"github.com/spf13/cobra"
 )
 
@@ -19,31 +22,30 @@ const orgSwitchTimeout = 30 * time.Second
 type SwitchResult struct {
 	OrganizationID   string `json:"organization_id"`
 	OrganizationName string `json:"organization_name"`
-	OrganizationSlug string `json:"organization_slug"`
-	Role             string `json:"role"`
+	Context          string `json:"context"`
 	Message          string `json:"message"`
 }
 
 // NewOrgSwitchCmd creates and returns the org switch subcommand.
 func NewOrgSwitchCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "switch <id|slug>",
+		Use:   "switch <id|name|context>",
 		Short: "Switch to a different organization",
-		Long: `Switch your active organization context.
+		Long: `Switch to another organization you are logged in to.
 
-This command changes which organization is used for subsequent CLI commands.
-You can specify the organization by its UUID or URL-friendly slug.
+An API key belongs to one organization, so this changes to the saved context of
+that organization. Name it by its ID, its name or its context, as shown by
+'stackeye org list'. The key of the context is checked before the change.
 
-The switch only affects the current CLI context. If you need to work with
-multiple organizations simultaneously, consider using different contexts
-(see 'stackeye context' commands).
+If you are not logged in to the organization yet, run 'stackeye login' and
+choose it in the browser.
 
 Examples:
-  # Switch by UUID
-  stackeye org switch 550e8400-e29b-41d4-a716-446655440000
+  # Switch by name
+  stackeye org switch "Acme Corp"
 
-  # Switch by slug
-  stackeye org switch acme-corp
+  # Switch by ID
+  stackeye org switch 550e8400-e29b-41d4-a716-446655440000
 
   # Verify the switch worked
   stackeye org get`,
@@ -59,72 +61,94 @@ Examples:
 
 // runOrgSwitch executes the org switch command logic.
 func runOrgSwitch(ctx context.Context, identifier string) error {
-	// Resolve the context once. Root resolved it (--context, then
-	// STACKEYE_CONTEXT, then the file's current_context) and api.GetClient
-	// authenticates with it, so the switch is saved to the same context whose
-	// key listed the organizations (stackeye-6975, stackeye-6984).
-	resolved := GetConfig()
-	if resolved == nil {
-		return fmt.Errorf("failed to initialize API client: %w", api.ErrConfigNotLoaded)
-	}
-	contextName := resolved.CurrentContext
-
-	// Get authenticated API client
-	apiClient, err := api.GetClient()
-	if err != nil {
-		return fmt.Errorf("failed to initialize API client: %w", err)
-	}
-
-	// Create timeout context
-	reqCtx, cancel := context.WithTimeout(ctx, orgSwitchTimeout)
-	defer cancel()
-
-	// Find the target organization
-	org, err := findOrganization(reqCtx, apiClient, identifier)
-	if err != nil {
-		return err
+	// A key from the environment wins over every saved context, so a switch
+	// would change nothing.
+	if os.Getenv(config.EnvAPIKey) != "" {
+		return fmt.Errorf("%s is set, so commands use the organization of that key; unset it to switch", config.EnvAPIKey)
 	}
 
 	// Edit the file as it is on disk, not the flag-merged config root holds,
 	// so one-run overrides (--output, --debug, ...) are never persisted.
-	cfg, err := config.LoadFile()
+	cfg, err := loadContextFile()
 	if err != nil {
-		return fmt.Errorf("failed to load config: %w", err)
+		return err
 	}
 
-	// Get the resolved context
-	currentCtx, err := cfg.GetContext(contextName)
+	name, err := findOrganizationContext(cfg, identifier)
 	if err != nil {
-		return fmt.Errorf("failed to get context %q: %w", contextName, err)
+		return err
+	}
+	saved, err := cfg.GetContext(name)
+	if err != nil {
+		return fmt.Errorf("failed to get context %q: %w", name, err)
 	}
 
-	// Check if already switched to this org
-	if currentCtx.OrganizationID == org.ID {
-		return output.Print(SwitchResult{
-			OrganizationID:   org.ID,
-			OrganizationName: org.Name,
-			OrganizationSlug: org.Slug,
-			Role:             org.Role,
-			Message:          fmt.Sprintf("Already using organization %q", org.Name),
-		})
+	// The saved organization can be out of date, so ask the API whose key it is.
+	reqCtx, cancel := context.WithTimeout(ctx, orgSwitchTimeout)
+	defer cancel()
+	org, err := keyOrganization(reqCtx, newCredentialClient(saved.APIKey, saved.EffectiveAPIURL(), api.GetClientOptions()...))
+	if err != nil {
+		return fmt.Errorf("cannot switch to context %q: %w", name, err)
+	}
+	if identifier != name && !organizationMatches(identifier, org.OrganizationID, org.OrganizationName) {
+		return fmt.Errorf("the API key of context %q belongs to organization %q, not to %q; run 'stackeye login' and choose the organization in the browser", name, org.OrganizationName, identifier)
 	}
 
-	// Update the context with the new organization
-	currentCtx.OrganizationID = org.ID
-	currentCtx.OrganizationName = org.Name
-
-	// Save to the file LoadFile read (--config, STACKEYE_CONFIG, or the
-	// default), never the SDK's default path (stackeye-6972).
-	if err := config.SaveFile(cfg); err != nil {
-		return fmt.Errorf("failed to save config: %w", err)
+	message := fmt.Sprintf("Switched to organization %q", org.OrganizationName)
+	if cfg.CurrentContext == name {
+		message = fmt.Sprintf("Already using organization %q", org.OrganizationName)
 	}
+	if cfg.CurrentContext != name || saved.OrganizationID != org.OrganizationID || saved.OrganizationName != org.OrganizationName {
+		cfg.CurrentContext = name
+		saved.OrganizationID, saved.OrganizationName = org.OrganizationID, org.OrganizationName
+		// Save to the file LoadFile read (--config, STACKEYE_CONFIG, or the
+		// default), never the SDK's default path (stackeye-6972).
+		if err := config.SaveFile(cfg); err != nil {
+			return fmt.Errorf("failed to save config: %w", err)
+		}
+	}
+	warnEnvContextShadows(name)
 
-	// Print the result
 	return output.Print(SwitchResult{
-		OrganizationID:   org.ID,
-		OrganizationName: org.Name,
-		OrganizationSlug: org.Slug,
-		Role:             org.Role,
-		Message:          fmt.Sprintf("Switched to organization %q", org.Name),
+		OrganizationID:   org.OrganizationID,
+		OrganizationName: org.OrganizationName,
+		Context:          name,
+		Message:          message,
 	})
+}
+
+// findOrganizationContext returns the logged-in context that identifier names,
+// by context name or by the ID or name of its organization. If several fit, the
+// current one wins, then the only one on the current API URL.
+func findOrganizationContext(cfg *sdkconfig.Config, identifier string) (string, error) {
+	var fits, sameURL []string
+	current, _ := cfg.GetContext(cfg.CurrentContext)
+	for _, name := range cfg.ContextNames() {
+		saved, err := cfg.GetContext(name)
+		if err != nil || saved == nil || saved.APIKey == "" {
+			continue
+		}
+		if name == identifier {
+			return name, nil
+		}
+		if !organizationMatches(identifier, saved.OrganizationID, saved.OrganizationName) {
+			continue
+		}
+		if name == cfg.CurrentContext {
+			return name, nil
+		}
+		fits = append(fits, name)
+		if current != nil && saved.EffectiveAPIURL() == current.EffectiveAPIURL() {
+			sameURL = append(sameURL, name)
+		}
+	}
+	switch {
+	case len(fits) == 0:
+		return "", fmt.Errorf("you are not logged in to organization %q; run 'stackeye login' and choose it in the browser, or see 'stackeye org list'", identifier)
+	case len(sameURL) == 1:
+		return sameURL[0], nil
+	case len(fits) == 1:
+		return fits[0], nil
+	}
+	return "", fmt.Errorf("several contexts belong to organization %q: %s; name the context instead", identifier, strings.Join(fits, ", "))
 }

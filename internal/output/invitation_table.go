@@ -13,10 +13,9 @@ import (
 // InvitationTableRow represents a row in the invitation table output.
 // The struct tags control column headers and wide mode display.
 type InvitationTableRow struct {
-	Email      string `table:"EMAIL"`
-	Role       string `table:"ROLE"`
-	InviteCode string `table:"INVITE_CODE"`
-	Expires    string `table:"EXPIRES"`
+	Email   string `table:"EMAIL"`
+	Role    string `table:"ROLE"`
+	Expires string `table:"EXPIRES"`
 	// Wide mode columns
 	ID        string `table:"ID,wide"`
 	InvitedBy string `table:"INVITED_BY,wide"`
@@ -55,12 +54,11 @@ func (f *InvitationTableFormatter) FormatInvitation(invitation client.Invitation
 // formatInvitation is the internal conversion function.
 func (f *InvitationTableFormatter) formatInvitation(invitation client.Invitation) InvitationTableRow {
 	return InvitationTableRow{
-		Email:      invitation.Email,
-		Role:       formatInvitationRole(string(invitation.Role)),
-		InviteCode: invitation.InviteCode,
-		Expires:    formatExpirationDate(invitation.ExpiresAt),
-		ID:         formatInvitationID(invitation.ID),
-		InvitedBy:  formatInvitedBy(invitation.InvitedBy),
+		Email:     invitation.Email,
+		Role:      formatInvitationRole(string(invitation.Role)),
+		Expires:   formatExpirationDate(invitation.ExpiresAt),
+		ID:        formatInvitationID(invitation.ID),
+		InvitedBy: formatInvitedBy(invitation.InvitedBy),
 	}
 }
 
@@ -188,12 +186,11 @@ func PrintInvitationCreated(invitation *client.Invitation) error {
 	fmt.Println()
 	fmt.Println("Invitation sent successfully!")
 	fmt.Println()
-	fmt.Printf("  Email:       %s\n", invitation.Email)
-	fmt.Printf("  Role:        %s\n", formatInvitationRole(string(invitation.Role)))
-	fmt.Printf("  Invite Code: %s\n", invitation.InviteCode)
-	fmt.Printf("  Expires:     %s\n", formatExpirationDate(invitation.ExpiresAt))
+	fmt.Printf("  Email:   %s\n", invitation.Email)
+	fmt.Printf("  Role:    %s\n", formatInvitationRole(string(invitation.Role)))
+	fmt.Printf("  Expires: %s\n", formatExpirationDate(invitation.ExpiresAt))
 	fmt.Println()
-	fmt.Println("The invite code can be shared with the recipient to join your organization.")
+	fmt.Println("The recipient can join your organization with the link in the invitation email.")
 	fmt.Println()
 
 	return nil

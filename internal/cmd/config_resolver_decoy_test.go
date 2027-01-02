@@ -249,42 +249,20 @@ func TestConfigResolver_Logout_IgnoresDefaultConfig(t *testing.T) {
 func TestConfigResolver_OrgSwitch_IgnoresDefaultConfig(t *testing.T) {
 	for _, mode := range resolverModes {
 		t.Run(mode, func(t *testing.T) {
-			var orgHits atomic.Int32
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path != "/v1/user/organizations" {
-					t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
-					http.NotFound(w, r)
-					return
-				}
-				if got := r.Header.Get("X-API-Key"); got != targetAPIKey {
-					t.Errorf("org list sent X-API-Key %q, want the target config's key", got)
-				}
-				orgHits.Add(1)
-				w.Header().Set("Content-Type", "application/json")
-				_, _ = w.Write([]byte(`{"organizations":[` +
-					`{"id":"org-target","name":"Target Org","slug":"target","role":"owner","is_current":true},` +
-					`{"id":"org-new","name":"New Org","slug":"new-org","role":"admin"}],"total":2}`))
-			}))
-			t.Cleanup(srv.Close)
+			srv := newKeyServer(t, bothOrgs)
 
 			d := plantDecoy(t, "")
 			path := filepath.Join(t.TempDir(), "org.yaml")
 			writeTargetConfig(t, path, srv.URL)
 
-			if err := runRootWithConfig(t, mode, path, "org", "switch", "new-org", "-o", "json"); err != nil {
+			if err := runRootWithConfig(t, mode, path, "org", "switch", "target", "-o", "json"); err != nil {
 				t.Fatalf("org switch: %v", err)
 			}
 
 			d.assertUntouched(t)
-			if got := orgHits.Load(); got != 1 {
-				t.Fatalf("org list calls = %d, want 1", got)
-			}
-			ctx, err := loadTarget(t, path).GetContext("target")
-			if err != nil {
-				t.Fatalf("target context: %v", err)
-			}
-			if ctx.OrganizationID != "org-new" || ctx.OrganizationName != "New Org" {
-				t.Fatalf("target context org = %q/%q, want org-new/New Org", ctx.OrganizationID, ctx.OrganizationName)
+			cfg := loadTarget(t, path)
+			if got, err := cfg.GetContext("target"); err != nil || cfg.CurrentContext != "target" || got.OrganizationID != "org-target" {
+				t.Fatalf("target context = %+v, %v (current %q)", got, err, cfg.CurrentContext)
 			}
 		})
 	}

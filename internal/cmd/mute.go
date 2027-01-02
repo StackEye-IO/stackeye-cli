@@ -31,7 +31,7 @@ Examples:
   stackeye mute create --scope organization --duration 60
 
   # Mute alerts for a specific probe during maintenance
-  stackeye mute create --scope probe --probe-id <uuid> --duration 120 \
+  stackeye mute create --scope probe --probe-id "Website" --duration 120 \
     --maintenance --maintenance-name "Server upgrade"
 
   # Mute a notification channel for 30 minutes

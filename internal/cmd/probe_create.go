@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -25,6 +26,10 @@ type probeCreateFlags struct {
 	// Required
 	name string
 	url  string
+
+	// Optional - owner (at most one)
+	device  string
+	service string
 
 	// Optional - basic
 	checkType       string
@@ -68,6 +73,12 @@ Required Flags:
   --name       Human-readable name for the probe
   --url        Target URL or host to monitor
 
+Device or Service:
+  Every probe belongs to one device or one service. Name it with --device or
+  --service. Without either, a new service is created and named after the
+  probe. Outage alerts are grouped by service, so use --service to let probes
+  share one on purpose.
+
 Check Types:
   http         HTTP/HTTPS endpoint (default)
   ping         ICMP ping check
@@ -77,6 +88,10 @@ Check Types:
 Examples:
   # Create a basic HTTP probe
   stackeye probe create --name "API Health" --url https://api.example.com/health
+
+  # Create for a service or a device
+  stackeye probe create --name "Checkout" --url https://shop.example.com --service "Web shop"
+  stackeye probe create --name "SSH" --url web-01.example.com:22 --check-type tcp --device web-01
 
   # Create with custom interval and timeout
   stackeye probe create --name "Main Site" --url https://example.com \
@@ -119,10 +134,14 @@ Examples:
 	_ = cmd.MarkFlagRequired("name")
 	_ = cmd.MarkFlagRequired("url")
 
+	// Owner flags
+	cmd.Flags().StringVar(&flags.device, "device", "", probeDeviceHelp)
+	cmd.Flags().StringVar(&flags.service, "service", "", probeServiceHelp)
+
 	// Basic optional flags
 	cmd.Flags().StringVar(&flags.checkType, "check-type", "http", "check type: http, ping, tcp, dns_resolve")
 	cmd.Flags().StringVar(&flags.method, "method", "GET", "HTTP method: GET, POST, PUT, DELETE, PATCH, HEAD, OPTIONS")
-	cmd.Flags().IntVar(&flags.intervalSeconds, "interval", 60, "check interval in seconds (30-3600)")
+	cmd.Flags().IntVar(&flags.intervalSeconds, "interval", 0, probeIntervalHelp)
 	cmd.Flags().IntVar(&flags.timeoutSeconds, "timeout", 10, "request timeout in seconds (1-60)")
 	cmd.Flags().StringSliceVar(&flags.regions, "regions", nil, "monitoring regions (comma-separated)")
 
@@ -157,6 +176,11 @@ func runProbeCreate(ctx context.Context, flags *probeCreateFlags) error {
 		return fmt.Errorf("--url is required")
 	}
 
+	// Validate owner
+	if err := checkProbeOwner("--device", flags.device, "--service", flags.service); err != nil {
+		return err
+	}
+
 	// Validate URL format for HTTP probes
 	if flags.checkType == "http" || flags.checkType == "" {
 		if err := validateProbeURL(flags.url); err != nil {
@@ -175,8 +199,8 @@ func runProbeCreate(ctx context.Context, flags *probeCreateFlags) error {
 	}
 
 	// Validate interval
-	if flags.intervalSeconds < 30 || flags.intervalSeconds > 3600 {
-		return fmt.Errorf("--interval must be between 30 and 3600 seconds, got %d", flags.intervalSeconds)
+	if err := checkProbeInterval("--interval", flags.intervalSeconds); err != nil {
+		return err
 	}
 
 	// Validate timeout
@@ -212,9 +236,10 @@ func runProbeCreate(ctx context.Context, flags *probeCreateFlags) error {
 		dryrun.PrintAction("create", "probe",
 			"Name", flags.name,
 			"URL", flags.url,
+			"Belongs To", probeOwnerText(flags.device, flags.service),
 			"Check Type", flags.checkType,
 			"Method", flags.method,
-			"Interval", fmt.Sprintf("%ds", flags.intervalSeconds),
+			"Interval", probeIntervalText(flags.intervalSeconds),
 			"Timeout", fmt.Sprintf("%ds", flags.timeoutSeconds),
 		)
 		return nil
@@ -233,10 +258,18 @@ func runProbeCreate(ctx context.Context, flags *probeCreateFlags) error {
 	reqCtx, cancel := context.WithTimeout(ctx, probeCreateTimeout)
 	defer cancel()
 
+	owner, err := resolveProbeOwner(reqCtx, apiClient, flags.device, flags.service, flags.name)
+	if err != nil {
+		return err
+	}
+	owner.apply(req)
+
 	probe, err := client.CreateProbe(reqCtx, apiClient, req)
 	if err != nil {
+		owner.cleanUp(ctx, apiClient, err, os.Stderr)
 		return fmt.Errorf("failed to create probe: %w", err)
 	}
+	owner.printNote(os.Stderr)
 
 	// Print the created probe using the configured output format
 	return output.Print(probe)

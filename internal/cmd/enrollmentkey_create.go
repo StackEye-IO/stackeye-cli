@@ -4,6 +4,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/StackEye-IO/stackeye-cli/internal/api"
@@ -32,6 +33,8 @@ type enrollmentKeyCreateFlags struct {
 	maxUses    int
 	ttlSeconds int
 	unbounded  bool
+
+	privateRegion string
 }
 
 // NewEnrollmentKeyCreateCmd creates and returns the enrollment-key create subcommand.
@@ -46,17 +49,19 @@ func NewEnrollmentKeyCreateCmd() *cobra.Command {
 IMPORTANT: The full enrollment key is displayed ONLY ONCE after creation.
 You must save it immediately - it cannot be retrieved later.
 
-Bounded by default: an empty invocation mints a standard-mode key with a
-finite max-uses cap (100) and expiry (90 days). --unbounded is an explicit,
-flagged opt-in for unlimited uses and no expiry, and cannot be combined with
---max-uses/--ttl-seconds.
+A key has an install limit and an end date. If you don't set them, the server
+picks them, with a large limit for --mode fleet. The answer shows both.
+--unbounded turns both off and cannot be combined with --max-uses/--ttl-seconds.
 
 Optional Flags:
   --name          Human-readable label for the key
   --capability    Capability enrolled Stations inherit (repeatable):
                   host_monitoring, private_relay
-  --mode          Key class: standard (default, 100-use cap) or fleet
-                  (10,000-use cap — sized for a DaemonSet)
+  --private-region
+                  Private region whose checks the enrolled Stations run
+                  (e.g., prv-nyc-office; with --capability private_relay)
+  --mode          Key class: standard (default) or fleet (a large limit, for
+                  a DaemonSet or automatic scaling)
   --max-uses      Explicit enrollment cap override (1-50000)
   --ttl-seconds   Explicit expiry override in seconds from now (up to 365 days)
   --unbounded     Explicit opt-in for unlimited uses + no expiry
@@ -70,6 +75,9 @@ explicitly rather than relying on the fleet default.
 Examples:
   # Mint a standard host-monitoring key
   stackeye enrollment-key create --name "VM rollout" --capability host_monitoring
+
+  # Mint a key for a Station that runs the checks of a private region
+  stackeye enrollment-key create --name "NYC office" --capability private_relay --private-region prv-nyc-office
 
   # Mint a fleet key for a large DaemonSet
   stackeye enrollment-key create --name "prod DaemonSet" --capability host_monitoring --mode fleet
@@ -89,6 +97,7 @@ Examples:
 
 	cmd.Flags().StringVar(&flags.name, "name", "", "human-readable label for the key")
 	cmd.Flags().StringArrayVar(&flags.capability, "capability", nil, "capability enrolled Stations inherit (repeatable): host_monitoring, private_relay")
+	cmd.Flags().StringVar(&flags.privateRegion, "private-region", "", "private region whose checks the enrolled Stations run (e.g., prv-nyc-office; needs --capability private_relay)")
 	cmd.Flags().StringVar(&flags.mode, "mode", "", "key class: standard (default) or fleet")
 	cmd.Flags().IntVar(&flags.maxUses, "max-uses", 0, "explicit enrollment cap override (1-50000)")
 	cmd.Flags().IntVar(&flags.ttlSeconds, "ttl-seconds", 0, "explicit expiry override in seconds from now")
@@ -113,11 +122,16 @@ func runEnrollmentKeyCreate(ctx context.Context, flags *enrollmentKeyCreateFlags
 		return fmt.Errorf("--unbounded cannot be combined with --max-uses/--ttl-seconds")
 	}
 
+	if flags.privateRegion != "" && !slices.Contains(flags.capability, "private_relay") {
+		return fmt.Errorf("--private-region needs --capability private_relay")
+	}
+
 	req := client.CreateEnrollmentKeyRequest{
-		Name:          flags.name,
-		CapabilitySet: flags.capability,
-		Mode:          client.EnrollmentKeyMode(flags.mode),
-		Unbounded:     flags.unbounded,
+		PrivateRegionID: flags.privateRegion,
+		Name:            flags.name,
+		CapabilitySet:   flags.capability,
+		Mode:            client.EnrollmentKeyMode(flags.mode),
+		Unbounded:       flags.unbounded,
 	}
 	if flags.maxUses > 0 {
 		req.MaxUses = &flags.maxUses
@@ -133,6 +147,9 @@ func runEnrollmentKeyCreate(ctx context.Context, flags *enrollmentKeyCreateFlags
 		}
 		if len(flags.capability) > 0 {
 			details = append(details, "Capabilities", fmt.Sprintf("%v", flags.capability))
+		}
+		if flags.privateRegion != "" {
+			details = append(details, "Private Region", flags.privateRegion)
 		}
 		if flags.unbounded {
 			details = append(details, "Unbounded", "true")

@@ -4,9 +4,11 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/StackEye-IO/stackeye-cli/internal/api"
+	"github.com/StackEye-IO/stackeye-cli/internal/config"
 	"github.com/StackEye-IO/stackeye-cli/internal/output"
 	"github.com/StackEye-IO/stackeye-go-sdk/client"
 	"github.com/spf13/cobra"
@@ -15,25 +17,31 @@ import (
 // orgListTimeout is the maximum time to wait for the API response.
 const orgListTimeout = 30 * time.Second
 
+// savedOrganization is an organization that the CLI has an API key for.
+type savedOrganization struct {
+	Current string `table:"CURRENT" json:"-" yaml:"-"`
+	Name    string `table:"NAME" json:"name" yaml:"name"`
+	Context string `table:"CONTEXT" json:"context" yaml:"context"`
+	ID      string `table:"ID" json:"id" yaml:"id"`
+	APIURL  string `table:"API URL,wide" json:"api_url" yaml:"api_url"`
+
+	IsCurrent bool `table:"-" json:"is_current" yaml:"is_current"`
+}
+
 // NewOrgListCmd creates and returns the org list subcommand.
 func NewOrgListCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List all organizations you belong to",
-		Long: `List all organizations you belong to.
+		Short: "List the organizations you are logged in to",
+		Long: `List the organizations you are logged in to.
 
-Displays organization name, slug, your role, and indicates which organization
-is currently active. The active organization is used for all commands unless
-overridden with --org flag or X-Organization-ID header.
-
-Roles:
-  owner    Full control including billing and deletion
-  admin    Manage team members and all resources
-  member   Create and manage probes, alerts, channels
-  viewer   Read-only access to all resources
+An API key belongs to one organization, so this shows the organizations of your
+saved contexts and marks the one in use. To add another organization, run
+'stackeye login' and choose it in the browser. The website shows all
+organizations you belong to.
 
 Examples:
-  # List all organizations
+  # List the organizations
   stackeye org list
 
   # Output as JSON for scripting
@@ -52,26 +60,51 @@ Examples:
 
 // runOrgList executes the org list command logic.
 func runOrgList(ctx context.Context) error {
-	// Get authenticated API client
-	apiClient, err := api.GetClient()
-	if err != nil {
-		return fmt.Errorf("failed to initialize API client: %w", err)
+	cfg := GetConfig()
+	if cfg == nil {
+		return fmt.Errorf("failed to load config: %w", api.ErrConfigNotLoaded)
 	}
 
-	// Call SDK to list organizations with timeout
-	reqCtx, cancel := context.WithTimeout(ctx, orgListTimeout)
-	defer cancel()
-
-	result, err := client.ListOrganizations(reqCtx, apiClient)
-	if err != nil {
-		return fmt.Errorf("failed to list organizations: %w", err)
+	orgs := []savedOrganization{}
+	add := func(o savedOrganization) {
+		if o.IsCurrent {
+			o.Current = "*"
+		}
+		orgs = append(orgs, o)
 	}
 
-	// Handle empty results
-	if len(result.Organizations) == 0 {
-		return output.PrintEmpty("No organizations found. You may need to create or join an organization.")
+	// A key from the environment wins over every saved context.
+	envKey := os.Getenv(config.EnvAPIKey) != ""
+	if envKey {
+		creds, err := api.GetCredentials()
+		if err != nil {
+			return fmt.Errorf("failed to initialize API client: %w", err)
+		}
+		reqCtx, cancel := context.WithTimeout(ctx, orgListTimeout)
+		defer cancel()
+		org, err := keyOrganization(reqCtx, client.New(creds.APIKey, creds.APIURL, api.GetClientOptions()...))
+		if err != nil {
+			return err
+		}
+		add(savedOrganization{
+			Name: org.OrganizationName, ID: org.OrganizationID, APIURL: creds.APIURL,
+			Context: creds.Source, IsCurrent: true,
+		})
 	}
 
-	// Print the organizations using the configured output format
-	return output.PrintOrganizations(result.Organizations)
+	for _, name := range cfg.ContextNames() {
+		saved, err := cfg.GetContext(name)
+		if err != nil || saved == nil || saved.APIKey == "" {
+			continue // logged out, or not usable
+		}
+		add(savedOrganization{
+			Name: saved.OrganizationName, ID: saved.OrganizationID, APIURL: saved.EffectiveAPIURL(),
+			Context: name, IsCurrent: !envKey && name == cfg.CurrentContext,
+		})
+	}
+
+	if len(orgs) == 0 {
+		return output.PrintEmpty("You are not logged in to any organization. Run 'stackeye login' first.")
+	}
+	return output.Print(orgs)
 }

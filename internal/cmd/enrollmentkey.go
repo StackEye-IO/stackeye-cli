@@ -19,9 +19,8 @@ opt-in.
 
 Key Concepts:
   - Keys are scoped to an organization
-  - "mode" selects the bounded default cap: standard (100 uses, default) or
-    fleet (10,000 uses — sized for a DaemonSet that re-enrolls on every pod
-    restart)
+  - "mode" selects the default install limit: standard (small, default) or
+    fleet (large, for a DaemonSet that re-enrolls on every pod restart)
   - capability_set is inherited by every Station enrolled with the key
   - Revoking a key stops NEW enrollments; already-enrolled Stations are untouched
   - Keys are shown only once at creation/rotation — store them securely

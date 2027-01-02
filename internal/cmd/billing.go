@@ -12,14 +12,14 @@ func NewBillingCmd() *cobra.Command {
 		Long: `Manage billing and subscription information for your StackEye organization.
 
 View your current subscription plan, usage metrics, and billing details.
-Access invoices and manage payment methods through the Stripe customer portal.
+Access invoices and manage payment methods on the website.
 
 Commands:
   status    Quick billing status check (fast, no Stripe API calls)
   info      Show detailed subscription and billing information
   usage     Show current resource usage against plan limits
   invoices  List billing invoices
-  portal    Open Stripe billing portal
+  portal    Open the billing page on the website
 
 Examples:
   # Quick billing status check
@@ -37,7 +37,7 @@ Examples:
   # List recent invoices
   stackeye billing invoices
 
-  # Open Stripe billing portal
+  # Open the billing page on the website
   stackeye billing portal`,
 		Aliases: []string{"bill", "subscription"},
 	}

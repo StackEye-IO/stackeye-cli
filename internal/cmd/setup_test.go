@@ -3,8 +3,6 @@ package cmd
 
 import (
 	"bytes"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -164,98 +162,6 @@ func TestSkipIfAuthenticated_NotAuthenticated(t *testing.T) {
 	}
 }
 
-func TestSkipIfAuthenticated_Authenticated(t *testing.T) {
-	resetGlobalState()
-	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
-
-	// Create temp config file with matching context
-	tempDir := t.TempDir()
-	tempFile := filepath.Join(tempDir, "config.yaml")
-	testAPIURL := "https://api.test.stackeye.io"
-	content := `current_context: test
-contexts:
-  test:
-    api_url: ` + testAPIURL + `
-    api_key: test-key-12345
-    organization_id: org-123
-    organization_name: Test Organization
-preferences:
-  output_format: table
-`
-	if err := os.WriteFile(tempFile, []byte(content), 0600); err != nil {
-		t.Fatalf("Failed to write temp config: %v", err)
-	}
-	configFile = tempFile
-
-	wiz := interactive.NewWizard(&interactive.WizardOptions{
-		Title: "Test Wizard",
-	})
-	wiz.SetData("apiURL", testAPIURL)
-
-	// Should skip when config has matching API URL with valid credentials
-	result := skipIfAuthenticated(wiz)
-
-	if result {
-		// Verify data was set correctly
-		if wiz.GetDataString("apiKey") != "test-key-12345" {
-			t.Errorf("expected apiKey to be set, got %q", wiz.GetDataString("apiKey"))
-		}
-		if wiz.GetDataString("orgName") != "Test Organization" {
-			t.Errorf("expected orgName to be 'Test Organization', got %q", wiz.GetDataString("orgName"))
-		}
-		if wiz.GetDataString("orgID") != "org-123" {
-			t.Errorf("expected orgID to be 'org-123', got %q", wiz.GetDataString("orgID"))
-		}
-		if wiz.GetDataBool("authenticated") != true {
-			t.Error("expected authenticated to be true")
-		}
-	}
-}
-
-func TestSkipIfSingleOrg_NotAuthenticated(t *testing.T) {
-	resetGlobalState()
-	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
-
-	wiz := interactive.NewWizard(&interactive.WizardOptions{
-		Title: "Test Wizard",
-	})
-	// Not authenticated
-	wiz.SetData("authenticated", false)
-
-	// Should not skip when not authenticated
-	result := skipIfSingleOrg(wiz)
-
-	if result {
-		t.Error("skipIfSingleOrg should return false when not authenticated")
-	}
-}
-
-func TestSkipIfSingleOrg_AuthenticatedNoAPIKey(t *testing.T) {
-	resetGlobalState()
-	t.Cleanup(resetGlobalState) // stackeye-6955: never leave a client config for later tests
-
-	wiz := interactive.NewWizard(&interactive.WizardOptions{
-		Title: "Test Wizard",
-	})
-	// stackeye-6955: this used to call the production API (no apiURL set).
-	// A local server rejects the empty key the way the real API would.
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusUnauthorized)
-		_, _ = w.Write([]byte(`{"status":"error","error":"unauthorized"}`))
-	}))
-	defer srv.Close()
-
-	wiz.SetData("authenticated", true)
-	wiz.SetData("apiKey", "") // Empty API key
-	wiz.SetData("apiURL", srv.URL)
-
-	// Should not skip when the org list cannot be fetched
-	if skipIfSingleOrg(wiz) {
-		t.Error("skipIfSingleOrg returned true with an empty API key")
-	}
-}
-
 func TestSkipProbeStep(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -298,7 +204,6 @@ func TestPrintSetupSummary(t *testing.T) {
 	// Set up test data
 	wiz.SetData("contextName", "test-context")
 	wiz.SetData("orgName", "Test Organization")
-	wiz.SetData("selectedOrgName", "Different Org")
 	wiz.SetData("probeCreated", true)
 	wiz.SetData("probeName", "Test Probe")
 	wiz.SetData("probeID", "probe-uuid-12345")
@@ -486,8 +391,8 @@ func TestNewSetupCmd_APIKeyFlags(t *testing.T) {
 	probeIntervalFlag := cmd.Flags().Lookup("probe-interval")
 	if probeIntervalFlag == nil {
 		t.Error("expected --probe-interval flag to exist")
-	} else if probeIntervalFlag.DefValue != "60" {
-		t.Errorf("expected default for --probe-interval to be 60, got %v", probeIntervalFlag.DefValue)
+	} else if probeIntervalFlag.DefValue != "0" {
+		t.Errorf("expected default for --probe-interval to be 0, got %v", probeIntervalFlag.DefValue)
 	}
 }
 

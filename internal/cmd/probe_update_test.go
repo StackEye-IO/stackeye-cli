@@ -141,6 +141,7 @@ func TestProbeUpdateCmd_InvalidInterval(t *testing.T) {
 		name     string
 		interval string
 	}{
+		{name: "zero", interval: "0"},
 		{name: "too low", interval: "10"},
 		{name: "too high", interval: "4000"},
 	}
@@ -155,7 +156,7 @@ func TestProbeUpdateCmd_InvalidInterval(t *testing.T) {
 				t.Error("Expected error for invalid interval, got nil")
 			}
 
-			expectedMsg := "--interval must be between 30 and 3600"
+			expectedMsg := "--interval must be between 15 and 300"
 			if err != nil && !strings.Contains(err.Error(), expectedMsg) {
 				t.Errorf("Error = %q, want to contain %q", err.Error(), expectedMsg)
 			}
@@ -344,5 +345,29 @@ func TestBuildUpdateProbeRequest_NoFlags(t *testing.T) {
 
 	if _, err := buildUpdateProbeRequest(cmd, flags); err == nil {
 		t.Error("expected error when no update flags are specified, got nil")
+	}
+}
+
+// A list of regions only counts when the probe is set to specific regions.
+func TestBuildUpdateProbeRequest_RegionsSetSpecificMode(t *testing.T) {
+	cmd := NewProbeUpdateCmd()
+	req, err := buildUpdateProbeRequest(cmd, &probeUpdateFlags{regionsSet: true, regions: []string{"nyc3", "fra1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(req.Regions) != 2 || req.RegionMode == nil || *req.RegionMode != "specific" {
+		t.Errorf("regions = %v, mode = %v, want both regions and mode specific", req.Regions, req.RegionMode)
+	}
+
+	name := "API"
+	if err := cmd.Flags().Set("name", name); err != nil {
+		t.Fatal(err)
+	}
+	req, err = buildUpdateProbeRequest(cmd, &probeUpdateFlags{name: &name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.RegionMode != nil {
+		t.Errorf("mode = %q without --regions, want it left alone", *req.RegionMode)
 	}
 }

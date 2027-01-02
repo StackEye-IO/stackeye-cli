@@ -118,7 +118,7 @@ func registerProbeUpdateFlags(cmd *cobra.Command, flags *probeUpdateFlags) {
 	cmd.Flags().StringVar(stringPtrVar(&flags.name), "name", "", "probe name")
 	cmd.Flags().StringVar(stringPtrVar(&flags.url), "url", "", "target URL or host to monitor")
 	cmd.Flags().StringVar(stringPtrVar(&flags.method), "method", "", "HTTP method: GET, POST, PUT, DELETE, PATCH, HEAD, OPTIONS")
-	cmd.Flags().IntVar(intPtrVar(&flags.intervalSeconds), "interval", 0, "check interval in seconds (30-3600)")
+	cmd.Flags().IntVar(intPtrVar(&flags.intervalSeconds), "interval", 0, "check interval in seconds, 15 to 300 (your plan sets the shortest)")
 	cmd.Flags().IntVar(intPtrVar(&flags.timeoutSeconds), "timeout", 0, "request timeout in seconds (1-60)")
 	cmd.Flags().StringSliceVar(&flags.regions, "regions", nil, "monitoring regions (comma-separated)")
 
@@ -196,8 +196,11 @@ func buildUpdateProbeRequest(cmd *cobra.Command, flags *probeUpdateFlags) (*clie
 	}
 
 	if cmd.Flags().Changed("interval") {
-		if *flags.intervalSeconds < 30 || *flags.intervalSeconds > 3600 {
-			return nil, fmt.Errorf("--interval must be between 30 and 3600 seconds, got %d", *flags.intervalSeconds)
+		if *flags.intervalSeconds == 0 {
+			return nil, fmt.Errorf("--interval must be between %d and %d seconds, got 0", minProbeInterval, maxProbeInterval)
+		}
+		if err := checkProbeInterval("--interval", *flags.intervalSeconds); err != nil {
+			return nil, err
 		}
 		req.IntervalSeconds = flags.intervalSeconds
 		hasUpdates = true
@@ -214,6 +217,11 @@ func buildUpdateProbeRequest(cmd *cobra.Command, flags *probeUpdateFlags) (*clie
 
 	if flags.regionsSet {
 		req.Regions = flags.regions
+		// A monitor that runs in all regions ignores a list without this.
+		if len(flags.regions) > 0 {
+			mode := "specific"
+			req.RegionMode = &mode
+		}
 		hasUpdates = true
 	}
 

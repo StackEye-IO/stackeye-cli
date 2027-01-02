@@ -578,8 +578,8 @@ func TestConvertExportConfigToCreateRequest_Defaults(t *testing.T) {
 	if req.TimeoutMs != 10000 {
 		t.Errorf("expected default TimeoutMs=10000, got %d", req.TimeoutMs)
 	}
-	if req.IntervalSeconds != 60 {
-		t.Errorf("expected default IntervalSeconds=60, got %d", req.IntervalSeconds)
+	if req.IntervalSeconds != 0 {
+		t.Errorf("expected no IntervalSeconds, so the API picks it, got %d", req.IntervalSeconds)
 	}
 	if len(req.ExpectedStatusCodes) != 1 || req.ExpectedStatusCodes[0] != 200 {
 		t.Errorf("expected default ExpectedStatusCodes=[200], got %v", req.ExpectedStatusCodes)

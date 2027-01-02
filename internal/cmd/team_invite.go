@@ -20,8 +20,9 @@ import (
 // teamInviteTimeout is the maximum time to wait for the API response.
 const teamInviteTimeout = 30 * time.Second
 
-// validTeamRoles contains the allowed role values for team invitations.
-var validTeamRoles = []string{"owner", "admin", "member", "viewer"}
+// assignableTeamRoles are the roles that a person can be given. Ownership moves
+// only by a transfer on the website.
+var assignableTeamRoles = []string{"admin", "member", "viewer"}
 
 // teamInviteFlags holds the flag values for the team invite command.
 type teamInviteFlags struct {
@@ -38,22 +39,25 @@ func NewTeamInviteCmd() *cobra.Command {
 		Short: "Invite a new team member",
 		Long: `Invite a new team member to your organization by email.
 
-An invitation email will be sent to the specified address with a unique
-invite code. The invitation expires in 7 days.
+An invitation email with a link to join will be sent to the specified
+address. The invitation expires in 7 days.
 
 Required Flags:
   --email   Email address of the person to invite
-  --role    Role to assign (owner, admin, member, viewer)
+  --role    Role to assign (admin, member, viewer)
 
 Roles:
-  owner    Full control including billing, settings, and member management
   admin    Manage team members and all organization resources
   member   Create and manage probes, alerts, and channels
   viewer   Read-only access to all resources
 
+Inviting people needs an API key made on the website that has this permission.
+StackEye can refuse to let an API key make someone an admin. An owner or admin
+can then do it on the website, where ownership is also transferred.
+
 Examples:
-  # Invite a new team member with admin role
-  stackeye team invite --email {user_email} --role admin
+  # Invite a member
+  stackeye team invite --email {user_email} --role member
 
   # Invite a viewer
   stackeye team invite --email {user_email} --role viewer
@@ -71,7 +75,7 @@ Examples:
 		panic(fmt.Sprintf("failed to mark email flag as required: %v", err))
 	}
 
-	cmd.Flags().StringVar(&flags.role, "role", "", "role to assign: owner, admin, member, viewer (required)")
+	cmd.Flags().StringVar(&flags.role, "role", "", "role to assign: admin, member, viewer (required)")
 	if err := cmd.MarkFlagRequired("role"); err != nil {
 		panic(fmt.Sprintf("failed to mark role flag as required: %v", err))
 	}
@@ -102,8 +106,8 @@ func validateTeamInviteFlags(flags *teamInviteFlags) error {
 		return fmt.Errorf("role is required")
 	}
 	role := strings.ToLower(flags.role)
-	if !slices.Contains(validTeamRoles, role) {
-		return clierrors.InvalidValueError("--role", flags.role, clierrors.ValidTeamRoles)
+	if !slices.Contains(assignableTeamRoles, role) {
+		return clierrors.InvalidValueError("--role", flags.role, assignableTeamRoles)
 	}
 
 	return nil

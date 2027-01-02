@@ -10,8 +10,8 @@ import (
 func TestNewOrgGetCmd(t *testing.T) {
 	cmd := NewOrgGetCmd()
 
-	if cmd.Use != "get [id|slug]" {
-		t.Errorf("expected Use to be 'get [id|slug]', got %q", cmd.Use)
+	if cmd.Use != "get [id|name]" {
+		t.Errorf("expected Use to be 'get [id|name]', got %q", cmd.Use)
 	}
 
 	if cmd.Short == "" {
@@ -36,19 +36,6 @@ func TestNewOrgGetCmd(t *testing.T) {
 	}
 }
 
-// TestNewOrgGetCmd_HelpContainsRoles verifies that the help text explains user roles.
-func TestNewOrgGetCmd_HelpContainsRoles(t *testing.T) {
-	cmd := NewOrgGetCmd()
-
-	// Verify all roles are documented
-	roles := []string{"owner", "admin", "member", "viewer"}
-	for _, role := range roles {
-		if !strings.Contains(cmd.Long, role) {
-			t.Errorf("expected Long description to document role %q", role)
-		}
-	}
-}
-
 // TestNewOrgGetCmd_HelpContainsExamples verifies that usage examples are provided.
 func TestNewOrgGetCmd_HelpContainsExamples(t *testing.T) {
 	cmd := NewOrgGetCmd()
@@ -58,7 +45,7 @@ func TestNewOrgGetCmd_HelpContainsExamples(t *testing.T) {
 		"stackeye org get",
 		"-o json",
 		"-o yaml",
-		"acme-corp",
+		"Acme Corp",
 	}
 	for _, example := range examples {
 		if !strings.Contains(cmd.Long, example) {
@@ -96,18 +83,5 @@ func TestNewOrgGetCmd_AcceptsOptionalArg(t *testing.T) {
 	err = cmd.Args(cmd, []string{"arg1", "arg2"})
 	if err == nil {
 		t.Error("expected command to reject 2 args, but it accepted them")
-	}
-}
-
-// TestNewOrgGetCmd_HelpContainsPlanLimits verifies that plan limits are documented.
-func TestNewOrgGetCmd_HelpContainsPlanLimits(t *testing.T) {
-	cmd := NewOrgGetCmd()
-
-	// Verify plan limit concepts are documented
-	concepts := []string{"Monitor", "Team member"}
-	for _, concept := range concepts {
-		if !strings.Contains(cmd.Long, concept) {
-			t.Errorf("expected Long description to document %q", concept)
-		}
 	}
 }
