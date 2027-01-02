@@ -349,8 +349,7 @@ func TestConvertToHistoryOutput(t *testing.T) {
 		Limit: 20,
 	}
 
-	flags := &probeHistoryFlags{limit: 20, page: 1}
-	output := convertToHistoryOutput(probeID, results, flags)
+	output := convertToHistoryOutput(probeID, results)
 
 	if output.ProbeID != probeID {
 		t.Errorf("expected ProbeID %s, got %s", probeID, output.ProbeID)
@@ -376,49 +375,6 @@ func TestConvertToHistoryOutput(t *testing.T) {
 	}
 	if entry.StatusCode == nil || *entry.StatusCode != 200 {
 		t.Errorf("expected status code 200, got %v", entry.StatusCode)
-	}
-}
-
-func TestConvertToHistoryOutput_WithSinceFilter(t *testing.T) {
-	probeID := uuid.MustParse("550e8400-e29b-41d4-a716-446655440000")
-
-	// Create results with different timestamps
-	now := time.Now()
-	recentResult := client.ProbeResult{
-		ID:             uuid.MustParse("660e8400-e29b-41d4-a716-446655440001"),
-		ProbeID:        probeID,
-		Region:         "us-east-1",
-		Status:         "success",
-		ResponseTimeMs: 150,
-		CheckedAt:      now.Add(-30 * time.Minute), // 30 minutes ago
-	}
-	oldResult := client.ProbeResult{
-		ID:             uuid.MustParse("660e8400-e29b-41d4-a716-446655440002"),
-		ProbeID:        probeID,
-		Region:         "us-west-2",
-		Status:         "success",
-		ResponseTimeMs: 200,
-		CheckedAt:      now.Add(-2 * time.Hour), // 2 hours ago
-	}
-
-	results := &client.ProbeResultListResponse{
-		Results: []client.ProbeResult{recentResult, oldResult},
-		Total:   2,
-		Page:    1,
-		Limit:   20,
-	}
-
-	// Filter to last 1 hour - should only include recentResult
-	flags := &probeHistoryFlags{limit: 20, page: 1, since: "1h"}
-	output := convertToHistoryOutput(probeID, results, flags)
-
-	if len(output.Results) != 1 {
-		t.Errorf("expected 1 result after filtering, got %d", len(output.Results))
-		return
-	}
-
-	if output.Results[0].Region != "us-east-1" {
-		t.Errorf("expected only recent result (us-east-1), got %s", output.Results[0].Region)
 	}
 }
 

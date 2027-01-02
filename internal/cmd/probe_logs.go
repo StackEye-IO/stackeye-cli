@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/StackEye-IO/stackeye-cli/internal/api"
@@ -16,6 +17,9 @@ import (
 
 // probeLogsTimeout is the maximum time to wait for a single API response.
 const probeLogsTimeout = 30 * time.Second
+
+// probeLogsMaxLimit is the most checks the API returns in one answer.
+const probeLogsMaxLimit = 200
 
 // probeLogsFollowInterval is the default polling interval for --follow mode.
 const probeLogsFollowInterval = 5 * time.Second
@@ -89,7 +93,7 @@ Examples:
 		},
 	}
 
-	cmd.Flags().IntVar(&flags.limit, "limit", 50, "maximum number of results to return (1-1000)")
+	cmd.Flags().IntVar(&flags.limit, "limit", 50, "maximum number of results to return (1-200)")
 	cmd.Flags().StringVar(&flags.since, "since", "", "show results since duration ago (e.g., 1h, 24h, 7d)")
 	cmd.Flags().StringVar(&flags.until, "until", "", "show results until duration ago or RFC3339 timestamp")
 	cmd.Flags().StringVar(&flags.region, "region", "", "filter by region")
@@ -130,8 +134,8 @@ func runProbeLogs(ctx context.Context, idArg string, flags *probeLogsFlags) erro
 
 // validateProbeLogsFlags validates all flag values before making API calls.
 func validateProbeLogsFlags(flags *probeLogsFlags) error {
-	if flags.limit < 1 || flags.limit > 1000 {
-		return fmt.Errorf("invalid limit %d: must be between 1 and 1000", flags.limit)
+	if flags.limit < 1 || flags.limit > probeLogsMaxLimit {
+		return fmt.Errorf("invalid limit %d: must be between 1 and %d. To see older checks, use --until", flags.limit, probeLogsMaxLimit)
 	}
 
 	if flags.status != "" {
@@ -220,7 +224,7 @@ func runProbeLogsBatch(ctx context.Context, apiClient *client.Client, probeID uu
 
 	results, err := client.GetProbeResults(reqCtx, apiClient, probeID, opts)
 	if err != nil {
-		return fmt.Errorf("failed to get probe logs: %w", err)
+		return checkHistoryError("failed to get probe logs", err)
 	}
 
 	if len(results.Results) == 0 {
@@ -252,7 +256,7 @@ func runProbeLogsFollow(ctx context.Context, apiClient *client.Client, probeID u
 	cancel()
 
 	if err != nil {
-		return fmt.Errorf("failed to get initial probe logs: %w", err)
+		return checkHistoryError("failed to get initial probe logs", err)
 	}
 
 	// Track the latest timestamp we've seen to avoid duplicates
@@ -281,16 +285,12 @@ func runProbeLogsFollow(ctx context.Context, apiClient *client.Client, probeID u
 			fmt.Fprintln(os.Stderr, "\nFollow stopped.")
 			return nil
 		case <-ticker.C:
-			// Query for results newer than what we've already seen
-			// Add 1 nanosecond to avoid re-fetching the last result
-			followFrom := latestSeen.Add(1 * time.Nanosecond)
-
 			followOpts := &client.ListProbeResultsOptions{
 				Page:   1,
 				Limit:  100,
 				Region: flags.region,
 				Status: flags.status,
-				From:   followFrom,
+				From:   latestSeen,
 			}
 
 			followCtx, followCancel := context.WithTimeout(ctx, probeLogsTimeout)
@@ -302,6 +302,7 @@ func runProbeLogsFollow(ctx context.Context, apiClient *client.Client, probeID u
 				continue
 			}
 
+			newResults.Results = checksAfter(latestSeen, newResults.Results)
 			if len(newResults.Results) == 0 {
 				continue
 			}
@@ -319,6 +320,12 @@ func runProbeLogsFollow(ctx context.Context, apiClient *client.Client, probeID u
 			}
 		}
 	}
+}
+
+// checksAfter keeps the checks after seen. The request carries whole seconds
+// only, so the API sends the last check again.
+func checksAfter(seen time.Time, checks []client.ProbeResult) []client.ProbeResult {
+	return slices.DeleteFunc(checks, func(r client.ProbeResult) bool { return !r.CheckedAt.After(seen) })
 }
 
 // ProbeLogsOutput wraps probe results for the logs command output.

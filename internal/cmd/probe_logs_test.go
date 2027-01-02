@@ -85,7 +85,7 @@ func TestValidateProbeLogsFlags(t *testing.T) {
 		},
 		{
 			name:    "limit too high",
-			flags:   &probeLogsFlags{limit: 1001},
+			flags:   &probeLogsFlags{limit: 201},
 			wantErr: "invalid limit",
 		},
 		{
@@ -343,7 +343,7 @@ func TestRunProbeLogs_InvalidFlags(t *testing.T) {
 		},
 		{
 			name:    "limit too high",
-			flags:   &probeLogsFlags{limit: 1001},
+			flags:   &probeLogsFlags{limit: 201},
 			wantErr: "invalid limit",
 		},
 		{
