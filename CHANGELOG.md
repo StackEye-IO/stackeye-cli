@@ -49,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `probe update --regions` now also changes a probe that runs in all regions
 - `mute list` and `maintenance list` show SCHEDULED instead of EXPIRED for a mute or window that starts later (stackeye-8046)
 - `probe create`, `probe import`, `probe wizard` and `setup` can create probes again. The API needs to know which device or service a probe belongs to, and the commands didn't send one. Name it with `--device` or `--service`, or in the import file. Otherwise a new service is created and named after the probe
 - `STACKEYE_API_KEY` and `STACKEYE_API_URL` work for every command, with no saved settings needed, as the documentation says. Before, only `setup` read the key and the others stopped with "no context configured" or used the saved key. `whoami` shows when the key comes from the environment, and `org switch` refuses to run then

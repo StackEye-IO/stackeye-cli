@@ -217,6 +217,11 @@ func buildUpdateProbeRequest(cmd *cobra.Command, flags *probeUpdateFlags) (*clie
 
 	if flags.regionsSet {
 		req.Regions = flags.regions
+		// A monitor that runs in all regions ignores a list without this.
+		if len(flags.regions) > 0 {
+			mode := "specific"
+			req.RegionMode = &mode
+		}
 		hasUpdates = true
 	}
 

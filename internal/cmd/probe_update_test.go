@@ -347,3 +347,27 @@ func TestBuildUpdateProbeRequest_NoFlags(t *testing.T) {
 		t.Error("expected error when no update flags are specified, got nil")
 	}
 }
+
+// A list of regions only counts when the probe is set to specific regions.
+func TestBuildUpdateProbeRequest_RegionsSetSpecificMode(t *testing.T) {
+	cmd := NewProbeUpdateCmd()
+	req, err := buildUpdateProbeRequest(cmd, &probeUpdateFlags{regionsSet: true, regions: []string{"nyc3", "fra1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(req.Regions) != 2 || req.RegionMode == nil || *req.RegionMode != "specific" {
+		t.Errorf("regions = %v, mode = %v, want both regions and mode specific", req.Regions, req.RegionMode)
+	}
+
+	name := "API"
+	if err := cmd.Flags().Set("name", name); err != nil {
+		t.Fatal(err)
+	}
+	req, err = buildUpdateProbeRequest(cmd, &probeUpdateFlags{name: &name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.RegionMode != nil {
+		t.Errorf("mode = %q without --regions, want it left alone", *req.RegionMode)
+	}
+}
